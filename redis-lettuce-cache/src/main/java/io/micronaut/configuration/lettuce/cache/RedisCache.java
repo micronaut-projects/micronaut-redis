@@ -15,7 +15,6 @@
  */
 package io.micronaut.configuration.lettuce.cache;
 
-import io.lettuce.core.*;
 import io.lettuce.core.api.StatefulConnection;
 import io.lettuce.core.api.async.RedisKeyAsyncCommands;
 import io.lettuce.core.api.async.RedisStringAsyncCommands;

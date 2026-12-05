@@ -3,7 +3,7 @@ plugins {
 }
 
 micronaut {
-    version "5.2.6"
+    version "5.2.8"
     testRuntime "junit5"
     enableNativeImage false
     processing {

@@ -4,6 +4,7 @@ import io.lettuce.core.RedisClient
 import io.lettuce.core.RedisCredentials
 import io.lettuce.core.RedisCredentialsProvider
 import io.lettuce.core.RedisURI
+import io.lettuce.core.cluster.RedisClusterClient
 import io.lettuce.core.resource.ClientResources
 import io.lettuce.core.resource.DefaultClientResources
 import io.micronaut.context.ApplicationContext
@@ -110,6 +111,80 @@ class ClientResourcesOwnershipSpec extends Specification {
         cleanup:
         resources.shutdown()
         application.close()
+    }
+
+    void "in development mode a cluster client owns its resources and is not retained when a node has credentials of the application"() {
+        given:
+        ResourceOwningClients clients = new ResourceOwningClients()
+        ClientResources resources = DefaultClientResources.create()
+        URLClassLoader application = new URLClassLoader(new URL[0], getClass().classLoader)
+        RedisURI withApplicationCredentials = RedisURI.create('redis://localhost:7001')
+        withApplicationCredentials.credentialsProvider = applicationCredentials(application)
+        RedisURI withLibraryCredentials = RedisURI.create('redis://user:secret@localhost:7000')
+
+        when:
+        RedisClusterClient refused = clients.redisClusterClient(resources, [withLibraryCredentials, withApplicationCredentials])
+        RedisClusterClient kept = clients.redisClusterClient(resources, [withLibraryCredentials])
+
+        then:
+        clients.decide(new BeanRegistration<>(BeanIdentifier.of('refused'), null, refused)) == BeanRetentionPolicy.Decision.REFUSE
+        clients.decide(new BeanRegistration<>(BeanIdentifier.of('kept'), null, kept)) == BeanRetentionPolicy.Decision.ABSTAIN
+
+        when: 'the client shuts down'
+        refused.shutdown()
+
+        then: 'the resources it was built on shut down with it'
+        resources.eventExecutorGroup().isShuttingDown()
+
+        cleanup:
+        kept.shutdown()
+        application.close()
+    }
+
+    void "in development mode the URI of a client is copied with its sentinels, whose credentials are checked too"() {
+        given:
+        ResourceOwningClients clients = new ResourceOwningClients()
+        ClientResources resources = DefaultClientResources.create()
+        URLClassLoader application = new URLClassLoader(new URL[0], getClass().classLoader)
+        RedisURI uri = RedisURI.create('redis-sentinel://localhost:26379,localhost:26380/2#mymaster')
+        uri.clientName = 'app'
+        RedisURI library = RedisURI.create('redis-sentinel://localhost:26379/2#mymaster')
+
+        when:
+        RedisClient kept = clients.redisClient(resources, library)
+        uri.sentinels[1].credentialsProvider = applicationCredentials(application)
+        RedisClient refused = clients.redisClient(resources, uri)
+
+        then:
+        clients.decide(new BeanRegistration<>(BeanIdentifier.of('kept'), null, kept)) == BeanRetentionPolicy.Decision.ABSTAIN
+        clients.decide(new BeanRegistration<>(BeanIdentifier.of('refused'), null, refused)) == BeanRetentionPolicy.Decision.REFUSE
+
+        cleanup:
+        refused.shutdown()
+        application.close()
+    }
+
+    void "in development mode a failure to build the resources on the thread of the library is thrown to the caller"() {
+        given:
+        ResourceOwningClients clients = new ResourceOwningClients()
+        ClientResources.Builder failing = Stub(ClientResources.Builder) {
+            build() >> { throw failure }
+        }
+
+        when:
+        withForeignContextClassLoader { clients.build(failing) }
+
+        then:
+        Throwable thrown = thrown(Throwable)
+        thrown.is(failure)
+
+        where:
+        failure << [new IllegalStateException('cannot build'), new AssertionError('cannot build')]
+    }
+
+    private static RedisCredentialsProvider applicationCredentials(ClassLoader application) {
+        InvocationHandler handler = { proxy, method, args -> Mono.just(RedisCredentials.just('user', 'secret')) }
+        return (RedisCredentialsProvider) Proxy.newProxyInstance(application, [RedisCredentialsProvider] as Class[], handler)
     }
 
     private static <T> T withForeignContextClassLoader(Closure<T> action) {

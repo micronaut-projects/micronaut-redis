@@ -27,6 +27,7 @@ include 'redis-lettuce-session'
 include 'redis-lettuce-pubsub'
 include 'test-suite-graal'
 include 'test-suite-utils'
+include 'test-suite-dev-reload'
 
 micronautBuild {
     useStandardizedProjectNames = true

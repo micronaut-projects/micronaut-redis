@@ -22,11 +22,14 @@ import io.lettuce.core.resource.ClientResources;
 import io.micronaut.configuration.lettuce.RedisModuleConnections;
 import io.micronaut.configuration.lettuce.cache.RedisCache;
 import io.micronaut.context.ApplicationContext;
+import io.micronaut.context.BeanWatchNotifier;
 import io.micronaut.context.reload.ClassChange;
 import io.micronaut.context.reload.ClassChangeEvent;
 import io.micronaut.context.reload.ReloadStrategy;
+import io.micronaut.core.serialize.ObjectSerializer;
 import io.micronaut.dev.tck.ReloadHarness;
 import io.micronaut.dev.tck.ReloadTck;
+import io.micronaut.inject.BeanDefinition;
 import io.micronaut.inject.qualifiers.Qualifiers;
 import io.micronaut.redis.testcontainers.Redis;
 import org.junit.jupiter.api.AfterAll;
@@ -34,8 +37,11 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -153,6 +159,16 @@ class RedisReloadTest {
             public ByteBuffer encodeValue(String value) {
                 return StringCodec.UTF8.encodeValue(value);
             }
+        }
+        """;
+
+    private static final String SERIALIZER = """
+        package example;
+
+        import io.micronaut.core.serialize.ObjectSerializer;
+
+        // the class of a serializer, which the caches may have written values with
+        public abstract class UpperSerializer implements ObjectSerializer {
         }
         """;
 
@@ -315,6 +331,75 @@ class RedisReloadTest {
             assertEquals(List.of("first two"), received(harness.context(), "example.Listener"));
             assertEquals(List.of(), received(listener), "the replaced listener received nothing more");
         }
+    }
+
+    @Test
+    void aSerializerChangedInPlaceRecreatesTheCachesAndARetiredClassloaderRegistersTheListenersAgain() throws Exception {
+        try (ReloadHarness harness = ReloadHarness.inDirectory(project)) {
+            properties(harness);
+            harness.source("example.Listener", LISTENER.formatted(CHANNEL, "first"));
+            harness.source("example.UpperSerializer", SERIALIZER);
+            harness.start();
+            awaitTrue("the listener subscribes", () -> subscribers(CHANNEL) == 1);
+            RedisCache cache = harness.context().getBean(RedisCache.class, Qualifiers.byName("books"));
+            Object cacheConnection = cache.getNativeCache();
+            Object listener = listener(harness.context());
+
+            // a class the context cannot load, and that defined no bean, changes nothing
+            changedInPlace(harness, "example.Removed");
+            assertSame(cache, harness.context().getBean(RedisCache.class, Qualifiers.byName("books")));
+            assertSame(listener, listener(harness.context()));
+
+            // the caches may hold values the serializer wrote: they are created again, on the same connection
+            changedInPlace(harness, "example.UpperSerializer");
+            RedisCache recreated = harness.context().getBean(RedisCache.class, Qualifiers.byName("books"));
+            assertNotSame(cache, recreated);
+            assertSame(cacheConnection, recreated.getNativeCache());
+            assertSame(listener, listener(harness.context()), "a serializer change leaves the listeners");
+            cache = null;
+
+            // the definitions of the serializers change: the caches are created again
+            definitionsChanged(harness, ObjectSerializer.class);
+            RedisCache again = harness.context().getBean(RedisCache.class, Qualifiers.byName("books"));
+            assertNotSame(recreated, again);
+            recreated = null;
+
+            // the definitions of the listeners change: the listeners are registered again
+            definitionsChanged(harness, type(harness.context(), "example.Listener"));
+            Object registeredAgain = listener(harness.context());
+            assertNotSame(listener, registeredAgain, "the listener bean is recreated");
+            assertSame(again, harness.context().getBean(RedisCache.class, Qualifiers.byName("books")), "a listener change leaves the caches");
+
+            // a classloader is retired: every cache and the listener processor are created again
+            ApplicationContext context = harness.context();
+            try (URLClassLoader retired = new URLClassLoader(new URL[0], null)) {
+                context.publishEvent(new ClassChangeEvent(RedisReloadTest.class, Set.of(retired), context.getClassLoader(),
+                    List.of(), ReloadStrategy.RELOAD));
+            }
+            context = null;
+            assertEquals(1, harness.generation(), "the application did not restart");
+            assertNotSame(again, harness.context().getBean(RedisCache.class, Qualifiers.byName("books")));
+            again = null;
+
+            awaitTrue("the listener subscribes again", () -> subscribers(CHANNEL) == 1);
+            publisher.sync().publish(CHANNEL, "two");
+            awaitTrue("the listener receives", () -> received(harness.context(), "example.Listener").contains("first two"));
+            // a registration left by a previous processor would deliver it a second time
+            Thread.sleep(500);
+            assertEquals(List.of("first two"), received(harness.context(), "example.Listener"));
+            listener = null;
+            registeredAgain = null;
+        }
+    }
+
+    /**
+     * Tells the running generation that the definitions of a type were replaced, as the development runtime does
+     * when it swaps the definitions.
+     */
+    private static void definitionsChanged(ReloadHarness harness, Class<?> type) {
+        ApplicationContext context = harness.context();
+        List<BeanDefinition<?>> definitions = new ArrayList<>(context.getBeanDefinitions(type));
+        ((BeanWatchNotifier) context).notifyDefinitionChange(definitions, definitions);
     }
 
     private static Map<String, String> configuration() {

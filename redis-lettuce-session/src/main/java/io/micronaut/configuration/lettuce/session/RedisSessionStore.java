@@ -123,6 +123,7 @@ public class RedisSessionStore extends RedisPubSubAdapter<String, String> implem
     public static final String REDIS_SESSION_ENABLED = SessionSettings.HTTP + ".redis.enabled";
     private static final int EXPIRATION_SECONDS = 5;
     private static final Logger LOG  = LoggerFactory.getLogger(RedisSessionStore.class);
+    private static final String NO_SERVER_MESSAGE = "No Redis server configured to store sessions";
     private final RedisHttpSessionConfiguration sessionConfiguration;
     private final SessionIdGenerator sessionIdGenerator;
     private final ConversionService conversionService;
@@ -181,13 +182,12 @@ public class RedisSessionStore extends RedisPubSubAdapter<String, String> implem
         this.activeSessionsSet = sessionConfiguration.getActiveSessionsKey().getBytes(charset);
         pubSubConnection.addListener(this);
 
-        String errorMessage = "No Redis server configured to store sessions";
         // the module connections hold the connection, so that development mode can keep it across a restart
         Optional<RedisModuleConnections> moduleConnections = beanLocator.findBean(RedisModuleConnections.class);
         this.ownsConnection = moduleConnections.isEmpty();
         this.connection = moduleConnections
-                .map(connections -> connections.connection("sessions", beanLocator, sessionConfiguration.getServerName(), errorMessage))
-                .orElseGet(() -> RedisConnectionUtil.openBytesRedisConnection(beanLocator, sessionConfiguration.getServerName(), errorMessage));
+                .map(connections -> connections.connection("sessions", beanLocator, sessionConfiguration.getServerName(), NO_SERVER_MESSAGE))
+                .orElseGet(() -> RedisConnectionUtil.openBytesRedisConnection(beanLocator, sessionConfiguration.getServerName(), NO_SERVER_MESSAGE));
         if (connection instanceof StatefulRedisConnection) {
             RedisCommands<byte[], byte[]> sync = ((StatefulRedisConnection<byte[], byte[]>) connection).sync();
             redisServerCommands = sync;
@@ -446,13 +446,13 @@ public class RedisSessionStore extends RedisPubSubAdapter<String, String> implem
                         .map(conn -> (StatefulConnection) conn)
                         .orElse(
                                 beanLocator.findBean(StatefulRedisPubSubConnection.class, Qualifiers.byName(name)).orElseThrow(() ->
-                                        new ConfigurationException("No Redis server configured to store sessions")
+                                        new ConfigurationException(NO_SERVER_MESSAGE)
                                 )
                         )).orElseGet(() -> beanLocator.findBean(StatefulRedisPubSubConnection.class)
                         .map(conn -> (StatefulConnection) conn)
                         .orElse(
                                 beanLocator.findBean(StatefulRedisPubSubConnection.class).orElseThrow(() ->
-                                        new ConfigurationException("No Redis server configured to store sessions")
+                                        new ConfigurationException(NO_SERVER_MESSAGE)
                                 )
                         ));
     }

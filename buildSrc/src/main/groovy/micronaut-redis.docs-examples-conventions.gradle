@@ -5,10 +5,6 @@ plugins {
     id 'java-library'
 }
 
-repositories {
-    mavenCentral()
-}
-
 dependencies {
     testImplementation project(":micronaut-redis-lettuce")
     testImplementation platform(mnTest.boms.testcontainers)

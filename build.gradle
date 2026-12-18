@@ -2,10 +2,6 @@ plugins {
     id "io.micronaut.build.internal.parent"
 }
 
-repositories {
-    mavenCentral()
-}
-
 // the CI scripts under .github are not part of the library
 plugins.withId("org.sonarqube") {
     sonarqube {

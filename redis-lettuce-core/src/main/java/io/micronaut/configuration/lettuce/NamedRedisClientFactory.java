@@ -40,6 +40,7 @@ import org.jspecify.annotations.Nullable;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * A factory bean for constructing {@link RedisClient} instances from {@link NamedRedisServersConfiguration} instances.
@@ -64,7 +65,7 @@ public class NamedRedisClientFactory<K, V> extends AbstractRedisClientFactory<K,
      * The bean locator of the context that created the factory, held weakly: what development mode keeps across a
      * restart may keep the factory reachable, which must not keep the stopped context reachable too.
      */
-    private volatile @Nullable WeakReference<BeanLocator> contextLocator;
+    private final AtomicReference<@Nullable WeakReference<BeanLocator>> contextLocator = new AtomicReference<>();
 
     /**
      * Creates the factory with the default codec. The factory the context creates is given the bean locator its
@@ -105,7 +106,7 @@ public class NamedRedisClientFactory<K, V> extends AbstractRedisClientFactory<K,
      */
     void locateWith(BeanLocator locator) {
         if (beanLocator == null) {
-            contextLocator = new WeakReference<>(locator);
+            contextLocator.compareAndSet(null, new WeakReference<>(locator));
         }
     }
 
@@ -251,7 +252,7 @@ public class NamedRedisClientFactory<K, V> extends AbstractRedisClientFactory<K,
         if (beanLocator != null) {
             return beanLocator;
         }
-        WeakReference<BeanLocator> reference = contextLocator;
+        WeakReference<BeanLocator> reference = contextLocator.get();
         BeanLocator locator = reference == null ? null : reference.get();
         if (locator == null) {
             throw new IllegalStateException("A NamedRedisClientFactory created without a bean locator creates its beans with a BeanDependencyResolver only");

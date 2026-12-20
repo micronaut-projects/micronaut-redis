@@ -270,29 +270,37 @@ public class RedisPubSubListenerRegistry implements AutoCloseable, GracefulShutd
             }
             RedisMessage redisMessage = new RedisMessage(message, channel, pattern);
             for (ListenerRegistration registration : listenerRegistrations) {
-                activeTasks.incrementAndGet();
-                try {
-                    registration.executor().submit(() -> {
-                        try {
-                            // a delivery still queued when the listener was removed is dropped: one that already
-                            // started, as unsubscribing does not wait for the listener, runs to its end
-                            if (registration.isActive()) {
-                                registration.consumer().accept(redisMessage);
-                            }
-                        } catch (Exception e) {
-                            LOG.error("Error dispatching Redis Pub/Sub message for channel [{}]", channel, e);
-                        } finally {
-                            if (activeTasks.decrementAndGet() == 0L) {
-                                completeGracefulShutdownIfReady();
-                            }
-                        }
-                    });
-                } catch (RejectedExecutionException e) {
-                    if (activeTasks.decrementAndGet() == 0L) {
-                        completeGracefulShutdownIfReady();
-                    }
-                    LOG.warn("Executor rejected Redis Pub/Sub message for channel [{}] during shutdown", channel, e);
+                submit(registration, redisMessage, channel);
+            }
+        }
+
+        private void submit(ListenerRegistration registration, RedisMessage redisMessage, String channel) {
+            activeTasks.incrementAndGet();
+            try {
+                registration.executor().submit(() -> deliver(registration, redisMessage, channel));
+            } catch (RejectedExecutionException e) {
+                taskDone();
+                LOG.warn("Executor rejected Redis Pub/Sub message for channel [{}] during shutdown", channel, e);
+            }
+        }
+
+        private void deliver(ListenerRegistration registration, RedisMessage redisMessage, String channel) {
+            try {
+                // a delivery still queued when the listener was removed is dropped: one that already started, as
+                // unsubscribing does not wait for the listener, runs to its end
+                if (registration.isActive()) {
+                    registration.consumer().accept(redisMessage);
                 }
+            } catch (Exception e) {
+                LOG.error("Error dispatching Redis Pub/Sub message for channel [{}]", channel, e);
+            } finally {
+                taskDone();
+            }
+        }
+
+        private void taskDone() {
+            if (activeTasks.decrementAndGet() == 0L) {
+                completeGracefulShutdownIfReady();
             }
         }
 

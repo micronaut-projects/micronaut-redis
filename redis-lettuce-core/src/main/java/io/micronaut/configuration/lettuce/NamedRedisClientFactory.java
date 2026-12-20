@@ -32,10 +32,12 @@ import io.micronaut.context.annotation.Factory;
 import io.micronaut.context.annotation.Primary;
 import io.micronaut.context.annotation.Retain;
 import io.micronaut.context.exceptions.NoSuchBeanException;
+import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.inject.qualifiers.Qualifiers;
 import jakarta.inject.Inject;
 import org.jspecify.annotations.Nullable;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -44,7 +46,9 @@ import java.util.List;
  *
  * <p>The beans it creates resolve the named {@link ClientResources}, {@link RedisCodec} and {@link RedisClient} they
  * are built from as their own dependencies, so that development mode, which keeps them across a restart, knows what
- * they hold. The factory holds no bean locator.</p>
+ * they hold. The factory receives no bean locator: development mode could not keep a bean whose factory holds the
+ * context. The deprecated methods that create the beans from the configuration alone look up what they are built
+ * from with the bean locator the context gives the factory once it is created.</p>
  *
  * @author Graeme Rocher
  * @param <K> Key type
@@ -56,8 +60,17 @@ public class NamedRedisClientFactory<K, V> extends AbstractRedisClientFactory<K,
 
     private final @Nullable BeanLocator beanLocator;
     private final @Nullable ClientResources defaultClientResources;
+    /**
+     * The bean locator of the context that created the factory, held weakly: what development mode keeps across a
+     * restart may keep the factory reachable, which must not keep the stopped context reachable too.
+     */
+    private volatile @Nullable WeakReference<BeanLocator> contextLocator;
 
     /**
+     * Creates the factory with the default codec. The factory the context creates is given the bean locator its
+     * deprecated methods need once it is created: those of a factory created otherwise throw an
+     * {@link IllegalStateException}.
+     *
      * @param codec The default RedisCodec
      * @since 7.3.0
      */
@@ -72,7 +85,7 @@ public class NamedRedisClientFactory<K, V> extends AbstractRedisClientFactory<K,
      * @param beanLocator The BeanLocator
      * @param defaultClientResources The ClientResources
      * @param codec The RedisCodec
-     * @deprecated The factory resolves what the beans it creates are built from as their dependencies, and holds no
+     * @deprecated The factory resolves what the beans it creates are built from as their dependencies, and receives no
      * bean locator. Use {@link #NamedRedisClientFactory(RedisCodec)}.
      */
     @Deprecated(since = "7.3.0", forRemoval = true)
@@ -80,6 +93,20 @@ public class NamedRedisClientFactory<K, V> extends AbstractRedisClientFactory<K,
         super(codec);
         this.beanLocator = beanLocator;
         this.defaultClientResources = defaultClientResources;
+    }
+
+    /**
+     * Gives the factory the context created the bean locator its deprecated methods look up what the beans are built
+     * from with. It is given once the factory is created rather than injected, since development mode could not keep
+     * a bean whose factory received the context. A factory that has a bean locator keeps it. The factory holds it
+     * weakly, so that it keeps no context reachable once the context is gone.
+     *
+     * @param locator The bean locator of the context that created the factory
+     */
+    void locateWith(BeanLocator locator) {
+        if (beanLocator == null) {
+            contextLocator = new WeakReference<>(locator);
+        }
     }
 
     /**
@@ -111,7 +138,7 @@ public class NamedRedisClientFactory<K, V> extends AbstractRedisClientFactory<K,
      * @param mutators the list of mutators
      * @return The {@link RedisClient}
      * @deprecated Use {@link #redisClient(NamedRedisServersConfiguration, ClientResources, List, BeanDependencyResolver)},
-     * which a factory created with {@link #NamedRedisClientFactory(RedisCodec)} supports.
+     * which every factory supports.
      */
     @Deprecated(since = "7.3.0", forRemoval = true)
     public RedisClient redisClient(NamedRedisServersConfiguration config, @Nullable List<ClientResourcesMutator> mutators) {
@@ -140,8 +167,8 @@ public class NamedRedisClientFactory<K, V> extends AbstractRedisClientFactory<K,
      *
      * @param config The {@link NamedRedisServersConfiguration}
      * @return The {@link StatefulRedisConnection}
-     * @deprecated Use {@link #redisConnection(NamedRedisServersConfiguration, BeanDependencyResolver)}, which a factory
-     * created with {@link #NamedRedisClientFactory(RedisCodec)} supports.
+     * @deprecated Use {@link #redisConnection(NamedRedisServersConfiguration, BeanDependencyResolver)},
+     * which every factory supports.
      */
     @Deprecated(since = "7.3.0", forRemoval = true)
     public StatefulRedisConnection<K, V> redisConnection(NamedRedisServersConfiguration config) {
@@ -197,8 +224,8 @@ public class NamedRedisClientFactory<K, V> extends AbstractRedisClientFactory<K,
      *
      * @param config The {@link NamedRedisServersConfiguration}
      * @return The {@link StatefulRedisPubSubConnection}
-     * @deprecated Use {@link #redisPubSubConnection(NamedRedisServersConfiguration, BeanDependencyResolver)}, which a
-     * factory created with {@link #NamedRedisClientFactory(RedisCodec)} supports.
+     * @deprecated Use {@link #redisPubSubConnection(NamedRedisServersConfiguration, BeanDependencyResolver)},
+     * which every factory supports.
      */
     @Deprecated(since = "7.3.0", forRemoval = true)
     public StatefulRedisPubSubConnection<K, V> redisPubSubConnection(NamedRedisServersConfiguration config) {
@@ -221,10 +248,15 @@ public class NamedRedisClientFactory<K, V> extends AbstractRedisClientFactory<K,
     }
 
     private BeanLocator locator() {
-        if (beanLocator == null) {
-            throw new IllegalStateException("A NamedRedisClientFactory created without a bean locator creates its beans with a BeanDependencyResolver");
+        if (beanLocator != null) {
+            return beanLocator;
         }
-        return beanLocator;
+        WeakReference<BeanLocator> reference = contextLocator;
+        BeanLocator locator = reference == null ? null : reference.get();
+        if (locator == null) {
+            throw new IllegalStateException("A NamedRedisClientFactory created without a bean locator creates its beans with a BeanDependencyResolver only");
+        }
+        return locator;
     }
 
     /**
@@ -233,7 +265,19 @@ public class NamedRedisClientFactory<K, V> extends AbstractRedisClientFactory<K,
      * @return named The ClientResources
      */
     private @Nullable ClientResources getClientResources(NamedRedisServersConfiguration config) {
-        return locator().findBean(ClientResources.class, Qualifiers.byName(config.getName())).orElse(this.defaultClientResources);
+        BeanLocator locator = locator();
+        return locator.findBean(ClientResources.class, Qualifiers.byName(config.getName()))
+            .orElseGet(() -> defaultClientResources(locator));
+    }
+
+    /**
+     * The default ClientResources, given to the constructor or looked up as the context injects them.
+     */
+    private @Nullable ClientResources defaultClientResources(BeanLocator locator) {
+        if (beanLocator == null) {
+            return locator.findBean(ClientResources.class, Qualifiers.byAnnotation(AnnotationMetadata.EMPTY_METADATA, Primary.class)).orElse(null);
+        }
+        return defaultClientResources;
     }
 
     /**

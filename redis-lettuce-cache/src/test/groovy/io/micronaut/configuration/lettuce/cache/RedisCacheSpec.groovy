@@ -1,10 +1,12 @@
 package io.micronaut.configuration.lettuce.cache
 
 import groovy.transform.Canonical
+import io.lettuce.core.api.StatefulConnection
 import io.lettuce.core.api.StatefulRedisConnection
 import io.lettuce.core.api.async.RedisStringAsyncCommands
 import io.lettuce.core.protocol.AsyncCommand
 import io.lettuce.core.protocol.RedisCommand
+import io.micronaut.configuration.lettuce.RedisModuleConnections
 import io.micronaut.configuration.lettuce.RedisSpec
 import io.micronaut.context.ApplicationContext
 import io.micronaut.context.BeanLocator
@@ -446,6 +448,26 @@ class RedisCacheSpec extends RedisSpec {
 
         cleanup:
             applicationContext.stop()
+    }
+
+    void "outside development mode a cache closes its connection as it is closed"() {
+        given:
+        ApplicationContext applicationContext = createApplicationContext()
+        RedisCache redisCache = applicationContext.getBean(RedisCache, Qualifiers.byName("test"))
+        StatefulConnection<byte[], byte[]> connection = redisCache.getNativeCache()
+
+        expect: 'no bean holds the connections of the modules'
+        !applicationContext.containsBean(RedisModuleConnections)
+        connection.isOpen()
+
+        when:
+        redisCache.close()
+
+        then:
+        !connection.isOpen()
+
+        cleanup:
+        applicationContext.stop()
     }
 
     @Canonical

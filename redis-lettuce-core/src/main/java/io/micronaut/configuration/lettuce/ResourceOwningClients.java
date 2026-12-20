@@ -32,7 +32,8 @@ import org.slf4j.LoggerFactory;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -171,32 +172,59 @@ final class ResourceOwningClients implements BeanRetentionPolicy {
         if (Thread.currentThread().getContextClassLoader() == library) {
             return builder.build();
         }
-        AtomicReference<ClientResources> built = new AtomicReference<>();
-        AtomicReference<Throwable> failure = new AtomicReference<>();
-        Thread thread = new Thread(() -> {
-            try {
-                built.set(builder.build());
-            } catch (Throwable e) {
-                failure.set(e);
-            }
-        }, "redis-client-resources");
+        CompletableFuture<ClientResources> result = new CompletableFuture<>();
+        Thread thread = new Thread(() -> buildFor(builder, result), "redis-client-resources");
         thread.setContextClassLoader(library);
         thread.setDaemon(true);
         thread.start();
         try {
-            thread.join();
+            return result.get();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("Interrupted while building the Redis client resources", e);
+            if (result.cancel(false)) {
+                // the worker sees the cancellation once it built them, and shuts them down
+                throw new IllegalStateException("Interrupted while building the Redis client resources", e);
+            }
+            // built, or failed, before the interrupt: the resources are the caller's
+            return unwrap(result);
+        } catch (ExecutionException e) {
+            throw rethrow(e.getCause());
         }
-        Throwable e = failure.get();
-        if (e instanceof RuntimeException runtimeException) {
+    }
+
+    /**
+     * Builds the resources and hands them to the caller, or shuts them down when the caller gave up waiting for them,
+     * so that every resources built have an owner.
+     */
+    private static void buildFor(ClientResources.Builder builder, CompletableFuture<ClientResources> result) {
+        ClientResources resources;
+        try {
+            resources = builder.build();
+        } catch (Throwable e) {
+            result.completeExceptionally(e);
+            return;
+        }
+        if (!result.complete(resources)) {
+            resources.shutdown();
+        }
+    }
+
+    private static ClientResources unwrap(CompletableFuture<ClientResources> result) {
+        try {
+            return result.join();
+        } catch (CompletionException e) {
+            throw rethrow(e.getCause());
+        }
+    }
+
+    private static RuntimeException rethrow(Throwable failure) {
+        if (failure instanceof RuntimeException runtimeException) {
             throw runtimeException;
         }
-        if (e instanceof Error error) {
+        if (failure instanceof Error error) {
             throw error;
         }
-        return built.get();
+        throw new IllegalStateException("Failed to build the Redis client resources", failure);
     }
 
     /**

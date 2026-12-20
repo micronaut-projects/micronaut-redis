@@ -14,9 +14,12 @@ import io.micronaut.context.reload.BeanRetentionPolicy
 import io.micronaut.inject.BeanIdentifier
 import reactor.core.publisher.Mono
 import spock.lang.Specification
+import spock.util.concurrent.PollingConditions
 
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Proxy
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Outside development mode the factories build the client resources on the calling thread and create plain Lettuce
@@ -159,9 +162,69 @@ class ClientResourcesOwnershipSpec extends Specification {
         clients.decide(new BeanRegistration<>(BeanIdentifier.of('kept'), null, kept)) == BeanRetentionPolicy.Decision.ABSTAIN
         clients.decide(new BeanRegistration<>(BeanIdentifier.of('refused'), null, refused)) == BeanRetentionPolicy.Decision.REFUSE
 
+        when: 'the URI the client connects with is read'
+        RedisURI copied = redisUriOf(refused)
+
+        then: 'it is a copy, with the sentinels, the master and the database of the configured one'
+        !copied.is(uri)
+        copied.sentinels*.host == ['localhost', 'localhost']
+        copied.sentinels*.port == [26379, 26380]
+        !copied.sentinels[1].is(uri.sentinels[1])
+        copied.sentinels[1].credentialsProvider.is(uri.sentinels[1].credentialsProvider)
+        copied.sentinelMasterId == 'mymaster'
+        copied.database == 2
+        copied.clientName == 'app'
+
         cleanup:
+        kept.shutdown()
         refused.shutdown()
         application.close()
+    }
+
+    void "in development mode resources built after the caller stopped waiting for them are shut down"() {
+        given:
+        ResourceOwningClients clients = new ResourceOwningClients()
+        ClientResources built = DefaultClientResources.create()
+        CountDownLatch building = new CountDownLatch(1)
+        CountDownLatch release = new CountDownLatch(1)
+        ClientResources.Builder slow = Stub(ClientResources.Builder) {
+            build() >> { building.countDown(); release.await(); built }
+        }
+        Throwable thrown = null
+        boolean interrupted = false
+        Thread caller = new Thread({
+            withForeignContextClassLoader {
+                try {
+                    clients.build(slow)
+                } catch (Throwable e) {
+                    thrown = e
+                }
+                interrupted = Thread.currentThread().isInterrupted()
+            }
+        })
+
+        when: 'the caller is interrupted while the resources are built'
+        caller.start()
+        building.await(5, TimeUnit.SECONDS)
+        caller.interrupt()
+        caller.join(5000)
+
+        then: 'it gives up, with its interrupt status'
+        !caller.alive
+        thrown instanceof IllegalStateException
+        interrupted
+
+        when: 'the resources are built after it gave up'
+        release.countDown()
+
+        then: 'nobody owns them, so they are shut down'
+        new PollingConditions(timeout: 5).eventually {
+            assert built.eventExecutorGroup().isShuttingDown()
+        }
+
+        cleanup:
+        release.countDown()
+        built.shutdown()
     }
 
     void "in development mode a failure to build the resources on the thread of the library is thrown to the caller"() {
@@ -180,6 +243,12 @@ class ClientResourcesOwnershipSpec extends Specification {
 
         where:
         failure << [new IllegalStateException('cannot build'), new AssertionError('cannot build')]
+    }
+
+    private static RedisURI redisUriOf(RedisClient client) {
+        def field = RedisClient.getDeclaredField('redisURI')
+        field.accessible = true
+        return (RedisURI) field.get(client)
     }
 
     private static RedisCredentialsProvider applicationCredentials(ClassLoader application) {

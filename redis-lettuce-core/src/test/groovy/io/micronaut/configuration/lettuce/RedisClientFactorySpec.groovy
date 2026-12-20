@@ -8,6 +8,7 @@ import io.lettuce.core.api.sync.RedisCommands
 import io.lettuce.core.support.AsyncPool
 import io.micrometer.core.instrument.MeterRegistry
 import io.micronaut.context.ApplicationContext
+import io.micronaut.context.env.DevelopmentMode
 import io.micronaut.inject.qualifiers.Qualifiers
 import io.micronaut.redis.test.RedisContainerUtils
 
@@ -157,16 +158,20 @@ class RedisClientFactorySpec extends RedisSpec {
         applicationContext.stop()
     }
 
-    void "the client keeps the library name and version of the URI"() {
+    void "in development mode the client keeps the library name and version of the URI it copies"() {
         given:
         ApplicationContext applicationContext = ApplicationContext.run([
-                'redis.uri': RedisContainerUtils.getRedisPort("redis://localhost") + "?libraryName=test-lib&libraryVersion=9.9.9"
+                'redis.uri': RedisContainerUtils.getRedisPort("redis://localhost") + "?libraryName=test-lib&libraryVersion=9.9.9",
+                (DevelopmentMode.PROPERTY): true
         ])
 
         when:
-        RedisURI innerRedisURI = redisUriOf(applicationContext.getBean(RedisClient))
+        RedisClient client = applicationContext.getBean(RedisClient)
+        RedisURI innerRedisURI = redisUriOf(client)
 
-        then:
+        then: 'the client is the one development mode creates, on a copy of the URI'
+        client.getClass() != RedisClient
+        !innerRedisURI.is(applicationContext.getBean(AbstractRedisConfiguration).uri.get())
         innerRedisURI.libraryName == "test-lib"
         innerRedisURI.libraryVersion == "9.9.9"
 

@@ -20,6 +20,7 @@ import io.lettuce.core.api.StatefulConnection;
 import io.lettuce.core.pubsub.StatefulRedisPubSubConnection;
 import io.micronaut.context.BeanLocator;
 import io.micronaut.context.annotation.Retain;
+import io.micronaut.context.env.DevelopmentActive;
 import io.micronaut.core.annotation.Internal;
 import jakarta.annotation.PreDestroy;
 import jakarta.inject.Singleton;
@@ -44,11 +45,15 @@ import java.util.function.Supplier;
  * A connection whose client went, such as a client that could not be kept, is closed with it, and opened again on
  * the new one.</p>
  *
+ * <p>A bean of development mode only: outside it the bean is absent, and each module opens its connection itself
+ * and closes it as it is closed, as a cache that is destroyed does.</p>
+ *
  * @author graemerocher
  * @since 7.3.0
  */
 @Internal
 @Singleton
+@DevelopmentActive
 @Retain(invalidatedBy = RedisSetting.PREFIX)
 public final class RedisModuleConnections implements AutoCloseable {
 

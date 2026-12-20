@@ -227,7 +227,13 @@ public class RedisPubSubListenerRegistry implements AutoCloseable, GracefulShutd
                                                         Consumer<RedisMessage> consumer) {
             List<byte[]> idle = new ArrayList<>();
             registrations.entrySet().removeIf(entry -> {
-                entry.getValue().removeIf(registration -> registration.consumer() == consumer);
+                entry.getValue().removeIf(registration -> {
+                    if (registration.consumer() != consumer) {
+                        return false;
+                    }
+                    registration.deactivate();
+                    return true;
+                });
                 if (entry.getValue().isEmpty()) {
                     subscribed.remove(entry.getKey());
                     idle.add(entry.getKey().getBytes(StandardCharsets.UTF_8));
@@ -268,7 +274,11 @@ public class RedisPubSubListenerRegistry implements AutoCloseable, GracefulShutd
                 try {
                     registration.executor().submit(() -> {
                         try {
-                            registration.consumer().accept(redisMessage);
+                            // a delivery still queued when the listener was removed is dropped: one that already
+                            // started, as unsubscribing does not wait for the listener, runs to its end
+                            if (registration.isActive()) {
+                                registration.consumer().accept(redisMessage);
+                            }
                         } catch (Exception e) {
                             LOG.error("Error dispatching Redis Pub/Sub message for channel [{}]", channel, e);
                         } finally {
@@ -305,6 +315,10 @@ public class RedisPubSubListenerRegistry implements AutoCloseable, GracefulShutd
             }
         }
 
+        private static void deactivate(Map<String, List<ListenerRegistration>> registrations) {
+            registrations.values().forEach(listeners -> listeners.forEach(ListenerRegistration::deactivate));
+        }
+
         private boolean gracefulShutdownComplete() {
             return shutdownComplete.get();
         }
@@ -312,6 +326,8 @@ public class RedisPubSubListenerRegistry implements AutoCloseable, GracefulShutd
         @Override
         public synchronized void close() {
             shutdownComplete.set(true);
+            deactivate(channels);
+            deactivate(patterns);
             if (owned) {
                 connection.close();
                 return;
@@ -338,6 +354,35 @@ public class RedisPubSubListenerRegistry implements AutoCloseable, GracefulShutd
         }
     }
 
-    private record ListenerRegistration(ExecutorService executor, Consumer<RedisMessage> consumer) {
+    /**
+     * A listener callback, and the executor it is invoked on. Once removed it is no longer active, so that the
+     * deliveries still queued on its executor are dropped rather than invoking a listener that was removed. A delivery
+     * that already started is not waited for, so that removing a listener never blocks on it.
+     */
+    private static final class ListenerRegistration {
+        private final ExecutorService executor;
+        private final Consumer<RedisMessage> consumer;
+        private volatile boolean active = true;
+
+        private ListenerRegistration(ExecutorService executor, Consumer<RedisMessage> consumer) {
+            this.executor = executor;
+            this.consumer = consumer;
+        }
+
+        private ExecutorService executor() {
+            return executor;
+        }
+
+        private Consumer<RedisMessage> consumer() {
+            return consumer;
+        }
+
+        private boolean isActive() {
+            return active;
+        }
+
+        private void deactivate() {
+            active = false;
+        }
     }
 }

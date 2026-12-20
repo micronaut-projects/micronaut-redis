@@ -155,20 +155,83 @@ class RedisReloadTest {
                 return StringCodec.UTF8.encodeKey(key);
             }
 
+            // the values are written with the generation, so that the codec a connection uses shows in Redis
             @Override
             public ByteBuffer encodeValue(String value) {
-                return StringCodec.UTF8.encodeValue(value);
+                return StringCodec.UTF8.encodeValue(GENERATION + ":" + value);
             }
         }
         """;
 
+    private static final String SERIALIZER_PREFIX = "example.serializer.prefix";
+
+    /**
+     * The value serializer of the books cache, which writes the values with the prefix it was created with, so that a
+     * change of its behaviour, which the test makes by changing the prefix, shows in Redis once the cache creates it
+     * again.
+     */
     private static final String SERIALIZER = """
         package example;
 
+        import io.micronaut.core.annotation.Introspected;
         import io.micronaut.core.serialize.ObjectSerializer;
 
-        // the class of a serializer, which the caches may have written values with
-        public abstract class UpperSerializer implements ObjectSerializer {
+        import java.io.IOException;
+        import java.io.InputStream;
+        import java.io.OutputStream;
+        import java.io.UncheckedIOException;
+        import java.nio.charset.StandardCharsets;
+        import java.util.Optional;
+
+        @Introspected
+        public class PrefixSerializer implements ObjectSerializer {
+            private final String prefix = System.getProperty("%s", "");
+
+            @Override
+            public void serialize(Object object, OutputStream outputStream) {
+                try {
+                    outputStream.write((prefix + object).getBytes(StandardCharsets.UTF_8));
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }
+
+            @Override
+            public <T> Optional<T> deserialize(InputStream inputStream, Class<T> requiredType) {
+                try {
+                    String value = new String(inputStream.readAllBytes(), StandardCharsets.UTF_8);
+                    return Optional.of(requiredType.cast(value.startsWith(prefix) ? value.substring(prefix.length()) : value));
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }
+        }
+        """.formatted(SERIALIZER_PREFIX);
+
+    /**
+     * Configures the books cache with the serializer of the application. A class name in the configuration would name
+     * it too, but the reload harness converts it with a class loader that does not see the application.
+     */
+    private static final String SERIALIZER_CONFIGURER = """
+        package example;
+
+        import io.micronaut.configuration.lettuce.cache.RedisCacheConfiguration;
+        import io.micronaut.context.event.BeanCreatedEvent;
+        import io.micronaut.context.event.BeanCreatedEventListener;
+        import io.micronaut.core.serialize.ObjectSerializer;
+        import jakarta.inject.Singleton;
+
+        @Singleton
+        public class SerializerConfigurer implements BeanCreatedEventListener<RedisCacheConfiguration> {
+            @Override
+            @SuppressWarnings({"rawtypes", "unchecked"})
+            public RedisCacheConfiguration onCreated(BeanCreatedEvent<RedisCacheConfiguration> event) {
+                RedisCacheConfiguration configuration = event.getBean();
+                if (configuration.getCacheName().equals("books")) {
+                    configuration.setValueSerializer((Class) PrefixSerializer.class);
+                }
+                return configuration;
+            }
         }
         """;
 
@@ -335,26 +398,35 @@ class RedisReloadTest {
 
     @Test
     void aSerializerChangedInPlaceRecreatesTheCachesAndARetiredClassloaderRegistersTheListenersAgain() throws Exception {
+        System.setProperty(SERIALIZER_PREFIX, "first:");
         try (ReloadHarness harness = ReloadHarness.inDirectory(project)) {
             properties(harness);
             harness.source("example.Listener", LISTENER.formatted(CHANNEL, "first"));
-            harness.source("example.UpperSerializer", SERIALIZER);
+            harness.source("example.PrefixSerializer", SERIALIZER);
+            harness.source("example.SerializerConfigurer", SERIALIZER_CONFIGURER);
             harness.start();
             awaitTrue("the listener subscribes", () -> subscribers(CHANNEL) == 1);
             RedisCache cache = harness.context().getBean(RedisCache.class, Qualifiers.byName("books"));
             Object cacheConnection = cache.getNativeCache();
             Object listener = listener(harness.context());
+            cache.put("serialized", "value");
+            assertEquals("first:value", stored("serialized"), "the cache writes with the configured serializer");
 
             // a class the context cannot load, and that defined no bean, changes nothing
             changedInPlace(harness, "example.Removed");
             assertSame(cache, harness.context().getBean(RedisCache.class, Qualifiers.byName("books")));
             assertSame(listener, listener(harness.context()));
 
-            // the caches may hold values the serializer wrote: they are created again, on the same connection
-            changedInPlace(harness, "example.UpperSerializer");
+            // the serializer changes in place: the caches are created again, with its new behaviour, on the same
+            // connection
+            System.setProperty(SERIALIZER_PREFIX, "second:");
+            changedInPlace(harness, "example.PrefixSerializer");
             RedisCache recreated = harness.context().getBean(RedisCache.class, Qualifiers.byName("books"));
             assertNotSame(cache, recreated);
             assertSame(cacheConnection, recreated.getNativeCache());
+            recreated.put("serialized", "value");
+            assertEquals("second:value", stored("serialized"), "the recreated cache writes with the changed serializer");
+            assertEquals("value", recreated.get("serialized", String.class).orElse(null));
             assertSame(listener, listener(harness.context()), "a serializer change leaves the listeners");
             cache = null;
 
@@ -372,6 +444,7 @@ class RedisReloadTest {
 
             // a classloader is retired: every cache and the listener processor are created again
             ApplicationContext context = harness.context();
+            Object processor = processor(context);
             try (URLClassLoader retired = new URLClassLoader(new URL[0], null)) {
                 context.publishEvent(new ClassChangeEvent(RedisReloadTest.class, Set.of(retired), context.getClassLoader(),
                     List.of(), ReloadStrategy.RELOAD));
@@ -379,7 +452,9 @@ class RedisReloadTest {
             context = null;
             assertEquals(1, harness.generation(), "the application did not restart");
             assertNotSame(again, harness.context().getBean(RedisCache.class, Qualifiers.byName("books")));
+            assertNotSame(processor, processor(harness.context()), "the listener processor is created again");
             again = null;
+            processor = null;
 
             awaitTrue("the listener subscribes again", () -> subscribers(CHANNEL) == 1);
             publisher.sync().publish(CHANNEL, "two");
@@ -389,7 +464,59 @@ class RedisReloadTest {
             assertEquals(List.of("first two"), received(harness.context(), "example.Listener"));
             listener = null;
             registeredAgain = null;
+        } finally {
+            System.clearProperty(SERIALIZER_PREFIX);
         }
+    }
+
+    @Test
+    void aNamedConnectionWithACodecOfTheApplicationIsClosedAndOpenedAgainWithTheNewCodec() throws Exception {
+        try (ReloadHarness harness = ReloadHarness.inDirectory(project)) {
+            properties(harness);
+            harness.source("example.Listener", LISTENER.formatted(CHANNEL, "first"));
+            harness.source("example.OtherCodec", CODEC.formatted("first"));
+            harness.start();
+            StatefulRedisConnection<String, String> first = namedConnection(harness.context());
+            first.sync().set("codec", "value");
+            assertEquals("first:value", publisher.sync().get("codec"), "the connection writes with the codec of the application");
+            RedisClient namedClient = harness.context().getBean(RedisClient.class, Qualifiers.byName("other"));
+
+            harness.source("example.OtherCodec", CODEC.formatted("second"));
+            harness.reload();
+            assertEquals(2, harness.generation());
+
+            // the connection held the codec of the stopped generation: it closed with it, and the next one is opened
+            // with the codec of the new generation, on the client that was kept
+            StatefulRedisConnection<String, String> second = namedConnection(harness.context());
+            assertNotSame(first, second);
+            assertFalse(first.isOpen(), "the connection with the codec of the stopped generation is closed");
+            assertSame(namedClient, harness.context().getBean(RedisClient.class, Qualifiers.byName("other")));
+            second.sync().set("codec", "value");
+            assertEquals("second:value", publisher.sync().get("codec"), "the new connection writes with the new codec");
+            first = null;
+            second = null;
+            namedClient = null;
+
+            ReloadTck.assertRetiredGenerationsCollected(harness);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static StatefulRedisConnection<String, String> namedConnection(ApplicationContext context) {
+        return context.getBean(StatefulRedisConnection.class, Qualifiers.byName("other"));
+    }
+
+    private static Object processor(ApplicationContext context) {
+        return context.getBean(type(context, "io.micronaut.configuration.lettuce.pubsub.processor.RedisListenerMethodProcessor"));
+    }
+
+    /**
+     * What Redis holds under the only key that ends with the given cache key, as the cache wrote it.
+     */
+    private static String stored(String cacheKey) {
+        List<String> keys = publisher.sync().keys("*" + cacheKey);
+        assertEquals(1, keys.size(), "the keys of " + cacheKey + ": " + keys);
+        return publisher.sync().get(keys.get(0));
     }
 
     /**

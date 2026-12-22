@@ -30,7 +30,7 @@ micronaut:
 
 NOTE: The api:configuration.lettuce.session.RedisSessionStore[] implementation uses https://redis.io/topics/notifications[keyspace events] to cleanup active sessions and fire https://micronaut-projects.github.io/micronaut-core/latest/api/io/micronaut/session/event/SessionExpiredEvent.html[SessionExpiredEvent] and requires they are active.
 
-By default sessions values are serialized using Java serialization and stored in Redis hashes. You can configure serialization to instead use Jackson to serialize to JSON if desired:
+By default session values are serialized using the `ObjectSerializer` available in the bean context and stored in Redis hashes. In most applications, this uses JSON serialization. You can explicitly configure a different serializer if desired:
 
 .Using Jackson Serialization
 [configuration]

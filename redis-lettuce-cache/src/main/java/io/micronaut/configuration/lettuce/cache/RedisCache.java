@@ -114,7 +114,7 @@ public class RedisCache extends AbstractRedisCache<StatefulConnection<byte[], by
         byte[] serializedKey = serializeKey(key);
         byte[] data = executeRead(() -> redisStringCommands.get(serializedKey));
         if (data != null) {
-            Optional<T> deserialized = valueSerializer.deserialize(data, requiredType);
+            Optional<T> deserialized = deserializeValue(data, requiredType);
             if (deserialized.isPresent()) {
                 return deserialized.get();
             }
@@ -199,14 +199,14 @@ public class RedisCache extends AbstractRedisCache<StatefulConnection<byte[], by
     @Override
     protected <T> Optional<T> getValue(Argument<T> requiredType, byte[] serializedKey) {
         byte[] data = executeRead(() -> redisStringCommands.get(serializedKey));
-        if (expireAfterAccess != null) {
-            executeRead(() -> redisKeyCommands.pexpire(serializedKey, expireAfterAccess));
-        }
-        if (data != null) {
-            return valueSerializer.deserialize(data, requiredType);
-        } else {
+        if (data == null) {
             return Optional.empty();
         }
+        Optional<T> value = deserializeValue(data, requiredType);
+        if (expireAfterAccess != null && value.isPresent()) {
+            executeRead(() -> redisKeyCommands.pexpire(serializedKey, expireAfterAccess));
+        }
+        return value;
     }
 
     /**
@@ -291,7 +291,7 @@ public class RedisCache extends AbstractRedisCache<StatefulConnection<byte[], by
             byte[] serializedKey = serializeKey(key);
             return executeReadAsync(() -> redisStringAsyncCommands.get(serializedKey)).thenCompose(data -> {
                 if (data != null) {
-                    Optional<T> deserialized = valueSerializer.deserialize(data, requiredType);
+                    Optional<T> deserialized = deserializeValue(data, requiredType);
                     boolean hasValue = deserialized.isPresent();
                     if (expireAfterAccess != null && hasValue) {
                         return executeReadAsync(() -> redisKeyAsyncCommands.expire(serializedKey, expireAfterAccess))
@@ -363,7 +363,7 @@ public class RedisCache extends AbstractRedisCache<StatefulConnection<byte[], by
         }
 
         private <T> CompletionStage<Optional<T>> getWithExpire(Argument<T> requiredType, byte[] serializedKey, byte[] data) {
-            Optional<T> deserialized = valueSerializer.deserialize(data, requiredType);
+            Optional<T> deserialized = deserializeValue(data, requiredType);
             if (expireAfterAccess != null && deserialized.isPresent()) {
                 return executeReadAsync(() -> redisKeyAsyncCommands.expire(serializedKey, expireAfterAccess))
                         .thenApply(ignore -> deserialized);

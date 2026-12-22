@@ -16,21 +16,179 @@ import io.lettuce.core.cluster.api.sync.RedisAdvancedClusterCommands
 import io.lettuce.core.cluster.models.partitions.RedisClusterNode
 import io.lettuce.core.protocol.AsyncCommand
 import io.lettuce.core.protocol.RedisCommand
+import io.micronaut.context.ApplicationContext
+import io.micronaut.cache.serialize.DefaultStringKeySerializer
 import io.micronaut.context.BeanLocator
+import io.micronaut.context.exceptions.NonUniqueBeanException
 import io.micronaut.core.convert.ConversionService
+import io.micronaut.core.serialize.ObjectSerializer
+import io.micronaut.core.serialize.exceptions.SerializationException
 import io.micronaut.core.type.Argument
 import io.micronaut.retry.RetryOperationsFactory
 import io.micronaut.runtime.ApplicationConfiguration
 import spock.lang.Specification
 
+import java.nio.charset.StandardCharsets
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionException
 import java.util.concurrent.CompletionStage
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.function.Supplier
+import java.io.InputStream
+import java.io.OutputStream
 
 class AbstractRedisCacheSpec extends Specification {
+
+    void "uses an ObjectSerializer bean as the default value serializer"() {
+        given:
+        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor()
+        ApplicationContext applicationContext = ApplicationContext.run()
+        def cache = new TestRedisCache(applicationContext, scheduler, 0, 0, null, null)
+
+        expect:
+        cache.defaultValueSerializer.is(applicationContext.getBean(ObjectSerializer))
+
+        cleanup:
+        cache.close()
+        applicationContext.close()
+    }
+
+    void "cache-specific serializer takes precedence without a default serializer bean"() {
+        given:
+        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor()
+        RedisCacheConfiguration configuration = TestRedisCache.configuration(null, null)
+        configuration.setValueSerializer(TestObjectSerializer)
+        ApplicationContext applicationContext = applicationContextWithoutObjectSerializer()
+
+        when:
+        def cache = new TestRedisCache(applicationContext, scheduler, new DefaultRedisCacheConfiguration(new ApplicationConfiguration()), configuration)
+
+        then:
+        cache.defaultValueSerializer instanceof TestObjectSerializer
+
+        cleanup:
+        cache.close()
+        applicationContext.close()
+    }
+
+    void "default cache serializer takes precedence without a default serializer bean"() {
+        given:
+        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor()
+        DefaultRedisCacheConfiguration defaultConfiguration = new DefaultRedisCacheConfiguration(new ApplicationConfiguration())
+        defaultConfiguration.setValueSerializer(TestObjectSerializer)
+        ApplicationContext applicationContext = applicationContextWithoutObjectSerializer()
+
+        when:
+        def cache = new TestRedisCache(applicationContext, scheduler, defaultConfiguration, TestRedisCache.configuration(null, null))
+
+        then:
+        cache.defaultValueSerializer instanceof TestObjectSerializer
+
+        cleanup:
+        cache.close()
+        applicationContext.close()
+    }
+
+    void "fails when no value serializer is configured or present in the bean context"() {
+        given:
+        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor()
+        ApplicationContext applicationContext = applicationContextWithoutObjectSerializer()
+
+        when:
+        new TestRedisCache(applicationContext, scheduler, 0, 0, null, null)
+
+        then:
+        def e = thrown(io.micronaut.context.exceptions.ConfigurationException)
+        e.message.startsWith("No ObjectSerializer bean configured")
+
+        cleanup:
+        scheduler.shutdownNow()
+        applicationContext.close()
+    }
+
+    void "fails when a configured value serializer cannot be created"() {
+        given:
+        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor()
+        RedisCacheConfiguration configuration = TestRedisCache.configuration(null, null)
+        configuration.setValueSerializer((Class) UninstantiableSerializer)
+        ApplicationContext applicationContext = ApplicationContext.run()
+
+        when:
+        new TestRedisCache(applicationContext, scheduler, new DefaultRedisCacheConfiguration(new ApplicationConfiguration()), configuration)
+
+        then:
+        def e = thrown(io.micronaut.context.exceptions.ConfigurationException)
+        e.message.contains("value-serializer")
+
+        cleanup:
+        scheduler.shutdownNow()
+        applicationContext.close()
+    }
+
+    void "fails with a configuration error when several ObjectSerializer beans exist"() {
+        given:
+        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor()
+        BeanLocator beanLocator = Stub(BeanLocator) {
+            findBean(ObjectSerializer) >> { throw new NonUniqueBeanException(ObjectSerializer, [].iterator()) }
+            findOrInstantiateBean(_ as Class) >> Optional.empty()
+        }
+
+        when:
+        new TestRedisCache(beanLocator, scheduler, 0, 0, null, null)
+
+        then:
+        def e = thrown(io.micronaut.context.exceptions.ConfigurationException)
+        e.message.startsWith("Multiple ObjectSerializer beans found")
+
+        cleanup:
+        scheduler.shutdownNow()
+    }
+
+    void "does not use a key serializer bean for values"() {
+        given:
+        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor()
+        ObjectSerializer keySerializer = new DefaultStringKeySerializer("test", StandardCharsets.UTF_8, ConversionService.SHARED)
+        BeanLocator beanLocator = Stub(BeanLocator) {
+            findBean(ObjectSerializer) >> Optional.of(keySerializer)
+            findOrInstantiateBean(_ as Class) >> Optional.empty()
+        }
+
+        when:
+        new TestRedisCache(beanLocator, scheduler, 0, 0, null, null)
+
+        then:
+        def e = thrown(io.micronaut.context.exceptions.ConfigurationException)
+        e.message.startsWith("The only ObjectSerializer bean is a key serializer")
+
+        cleanup:
+        scheduler.shutdownNow()
+    }
+
+    void "treats values the serializer cannot read as a cache miss"() {
+        given:
+        ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor()
+        ObjectSerializer failing = Stub(ObjectSerializer) {
+            deserialize(_ as byte[], _ as Argument) >> { throw new SerializationException("bad data") }
+        }
+        BeanLocator beanLocator = Stub(BeanLocator) {
+            findBean(ObjectSerializer) >> Optional.of(failing)
+            findOrInstantiateBean(_ as Class) >> Optional.empty()
+        }
+        def cache = new TestRedisCache(beanLocator, scheduler, 0, 0, null, null)
+
+        expect:
+        !cache.readValue([0xAC, 0xED, 0x00, 0x05] as byte[], Argument.of(String)).isPresent()
+
+        cleanup:
+        cache.close()
+    }
+
+    private static ApplicationContext applicationContextWithoutObjectSerializer() {
+        return ApplicationContext.builder()
+                .beansPredicate({ reference -> !ObjectSerializer.isAssignableFrom(reference.beanType) })
+                .start()
+    }
 
     void "cache-specific read retries override default configuration"() {
         given:
@@ -178,7 +336,9 @@ class AbstractRedisCacheSpec extends Specification {
 
     private BeanLocator stubBeanLocator(ScheduledExecutorService scheduler) {
         RetryOperationsFactory retryOperationsFactory = RetryOperationsFactory.create(scheduler)
+        ObjectSerializer objectSerializer = Stub()
         Stub(BeanLocator) {
+            findBean(ObjectSerializer) >> Optional.of(objectSerializer)
             findOrInstantiateBean(_ as Class) >> { Class type ->
                 if (type == RetryOperationsFactory) {
                     return Optional.of(retryOperationsFactory)
@@ -198,7 +358,11 @@ class AbstractRedisCacheSpec extends Specification {
         private final ScheduledExecutorService scheduler
 
         TestRedisCache(BeanLocator beanLocator, ScheduledExecutorService scheduler, Integer defaultReadRetries, Integer defaultInsertRetries, Integer cacheReadRetries, Integer cacheInsertRetries) {
-            super(defaultConfiguration(defaultReadRetries, defaultInsertRetries), configuration(cacheReadRetries, cacheInsertRetries), ConversionService.SHARED, beanLocator)
+            this(beanLocator, scheduler, defaultConfiguration(defaultReadRetries, defaultInsertRetries), configuration(cacheReadRetries, cacheInsertRetries))
+        }
+
+        TestRedisCache(BeanLocator beanLocator, ScheduledExecutorService scheduler, DefaultRedisCacheConfiguration defaultConfiguration, RedisCacheConfiguration configuration) {
+            super(defaultConfiguration, configuration, ConversionService.SHARED, beanLocator)
             this.scheduler = scheduler
         }
 
@@ -255,6 +419,14 @@ class AbstractRedisCacheSpec extends Specification {
             return executeInsertAsync(supplier).toCompletableFuture()
         }
 
+        ObjectSerializer getDefaultValueSerializer() {
+            return valueSerializer
+        }
+
+        def <T> Optional<T> readValue(byte[] data, Argument<T> type) {
+            return deserializeValue(data, type)
+        }
+
         List<byte[]> collectInvalidateKeys(StatefulConnection<byte[], byte[]> connection,
                                           RedisKeyCommands<byte[], byte[]> redisKeyCommands,
                                           byte[] pattern) {
@@ -267,7 +439,7 @@ class AbstractRedisCacheSpec extends Specification {
             return allKeys(connection, redisKeyCommands, pattern)
         }
 
-        private static RedisCacheConfiguration configuration(Integer readRetries, Integer insertRetries) {
+        static RedisCacheConfiguration configuration(Integer readRetries, Integer insertRetries) {
             ApplicationConfiguration applicationConfiguration = new ApplicationConfiguration()
             RedisCacheConfiguration configuration = new RedisCacheConfiguration("test", applicationConfiguration)
             if (readRetries != null) {
@@ -292,6 +464,17 @@ class AbstractRedisCacheSpec extends Specification {
         }
     }
 
+    private static final class TestObjectSerializer implements ObjectSerializer {
+        @Override
+        void serialize(Object object, OutputStream outputStream) {
+        }
+
+        @Override
+        def <T> Optional<T> deserialize(InputStream inputStream, Class<T> requiredType) {
+            return Optional.empty()
+        }
+    }
+
     private static KeyScanCursor<byte[]> finishedKeyScanCursor(byte[]... keys) {
         KeyScanCursor<byte[]> cursor = new KeyScanCursor<>()
         cursor.setCursor("0")
@@ -305,5 +488,19 @@ class AbstractRedisCacheSpec extends Specification {
         AsyncCommand<byte[], byte[], KeyScanCursor<byte[]>> future = new AsyncCommand<>(command)
         future.complete(cursor)
         return future
+    }
+
+    static final class UninstantiableSerializer implements ObjectSerializer {
+        UninstantiableSerializer(String required) {
+        }
+
+        @Override
+        void serialize(Object object, OutputStream outputStream) {
+        }
+
+        @Override
+        def <T> Optional<T> deserialize(InputStream inputStream, Class<T> requiredType) {
+            return Optional.empty()
+        }
     }
 }

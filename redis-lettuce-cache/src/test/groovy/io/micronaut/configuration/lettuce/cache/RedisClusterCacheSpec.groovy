@@ -100,6 +100,7 @@ class RedisClusterCacheSpec extends RedisClusterSpec {
         applicationContext.stop()
     }
 
+    @io.micronaut.serde.annotation.Serdeable
     static class Foo implements Serializable {
         String name
     }

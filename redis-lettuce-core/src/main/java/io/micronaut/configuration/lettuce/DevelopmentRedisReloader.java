@@ -351,16 +351,7 @@ final class DevelopmentRedisReloader implements BeanCreatedEventListener<RedisMo
             return;
         }
         // taken first: recreating a singleton destroys the beans that received it, as the graph records them
-        List<Object> resolved = new ArrayList<>();
-        if (!changed.isEmpty()) {
-            for (Class<?> type : cacheResolvedTypes) {
-                for (BeanRegistration<?> registration : beanContext.getActiveBeanRegistrations(type)) {
-                    if (changed.contains(registration.getBeanDefinition().getBeanType().getName())) {
-                        add(resolved, registration.bean());
-                    }
-                }
-            }
-        }
+        List<Object> resolved = changedSingletons(changed);
         List<Object> caches = new ArrayList<>();
         for (BeanRegistration<?> registration : beanContext.getActiveBeanRegistrations(cacheType)) {
             add(caches, registration.bean());
@@ -376,6 +367,27 @@ final class DevelopmentRedisReloader implements BeanCreatedEventListener<RedisMo
             // false for a cache destroyed with a singleton recreated before it: the context created it again already
             context.recreate(cache);
         }
+    }
+
+    /**
+     * The active serializer and expiration policy singletons of the given classes.
+     *
+     * @param changed The classes, by name
+     * @return The singletons
+     */
+    private List<Object> changedSingletons(Set<String> changed) {
+        List<Object> singletons = new ArrayList<>();
+        if (changed.isEmpty()) {
+            return singletons;
+        }
+        for (Class<?> type : cacheResolvedTypes) {
+            for (BeanRegistration<?> registration : beanContext.getActiveBeanRegistrations(type)) {
+                if (changed.contains(registration.getBeanDefinition().getBeanType().getName())) {
+                    add(singletons, registration.bean());
+                }
+            }
+        }
+        return singletons;
     }
 
     /**

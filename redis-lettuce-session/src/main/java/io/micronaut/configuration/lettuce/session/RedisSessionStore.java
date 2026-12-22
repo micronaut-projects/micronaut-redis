@@ -94,7 +94,7 @@ import static io.micronaut.configuration.lettuce.session.RedisSessionStore.Redis
  * <h2>Session serialization</h2>
  *
  * <p>Sessions are stored within Redis hashes. The values contained within the sessions are serialized by the {@link ObjectSerializer} configured by {@link RedisHttpSessionConfiguration#getValueSerializer()}
- * which by default uses Java serialization. The Jackson Micronaut module includes the ability the configure JSON serialization as an alternative.</p>
+ * which by default uses the serializer provided by the bean context.</p>
  *
  * <h2>Storage Details</h2>
  *

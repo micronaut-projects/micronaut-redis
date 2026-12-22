@@ -78,7 +78,7 @@ public class RedisHttpSessionConfiguration extends HttpSessionConfiguration impl
     }
 
     /**
-     * @return The {@link ObjectSerializer} type to use for serializing values. Defaults to {@link io.micronaut.core.serialize.JdkSerializer}
+     * @return The {@link ObjectSerializer} type to use for serializing values. Defaults to the serializer provided by the bean context.
      */
     public Optional<Class<ObjectSerializer>> getValueSerializer() {
         return Optional.ofNullable(valueSerializer);

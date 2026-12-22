@@ -108,6 +108,31 @@ class RedisCacheSpec extends RedisSpec {
         applicationContext.stop()
     }
 
+    void "test values written with Java serialization are treated as a cache miss"() {
+        given:
+        ApplicationContext applicationContext = createApplicationContext()
+        RedisCache redisCache = applicationContext.getBean(RedisCache, Qualifiers.byName("test"))
+        def commands = ((StatefulRedisConnection<byte[], byte[]>) redisCache.nativeCache).sync()
+        def bytes = new ByteArrayOutputStream()
+        new ObjectOutputStream(bytes).withCloseable { it.writeObject(new Foo(name: "legacy")) }
+        byte[] legacy = bytes.toByteArray()
+        commands.set("test:sync".getBytes(StandardCharsets.UTF_8), legacy)
+        commands.set("test:async".getBytes(StandardCharsets.UTF_8), legacy)
+        commands.set("test:plain".getBytes(StandardCharsets.UTF_8), legacy)
+
+        expect:
+        !redisCache.get("plain", Foo).isPresent()
+        !redisCache.async().get("plain", Foo).get().isPresent()
+        redisCache.get("sync", Foo, { -> new Foo(name: "fresh") }).name == "fresh"
+        redisCache.get("sync", Foo).get().name == "fresh"
+        redisCache.async().get("async", Foo, { -> new Foo(name: "fresh-async") }).get().name == "fresh-async"
+        redisCache.get("async", Foo).get().name == "fresh-async"
+
+        cleanup:
+        redisCache.invalidateAll()
+        applicationContext.stop()
+    }
+
     void "test creating expiration after write policy that is not of type ExpirationAfterWritePolicy"() {
         given:
         ApplicationContext applicationContext = createApplicationContext()
@@ -449,6 +474,7 @@ class RedisCacheSpec extends RedisSpec {
     }
 
     @Canonical
+    @io.micronaut.serde.annotation.Serdeable
     static class Foo implements Serializable {
         String name
     }

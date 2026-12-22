@@ -26,6 +26,7 @@ redis:
 - Set `redis.cache.namespace` to prefix cache keys when using the default key serializer, or override it per cache with `redis.caches.<cache-name>.namespace`. If you configure a custom `redis.*.key-serializer`, incorporate the namespace into the serialized key.
 - `read-retries` retries failed Redis cache reads before the cache operation fails.
 - `insert-retries` retries failed Redis cache writes before the cache operation fails.
+- Cache values are serialized with the `ObjectSerializer` bean from the context, which serializes to JSON. Applications without an HTTP server need a JSON implementation such as `micronaut-serde-jackson` on the classpath, and cached types must be serializable by it, for example annotated with `@Serdeable`. Set `redis.cache.value-serializer`, or `redis.caches.<cache-name>.value-serializer` for one cache, to use a different serializer.
 
 .Cache Configuration Example with a Dynamic Expiration policy
 [configuration]

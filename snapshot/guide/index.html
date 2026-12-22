@@ -2134,6 +2134,9 @@ insert-retries = 2</code></pre>
 <li>
 <p><code>insert-retries</code> retries failed Redis cache writes before the cache operation fails.</p>
 </li>
+<li>
+<p>Cache values are serialized with the <code>ObjectSerializer</code> bean from the context, which serializes to JSON. Applications without an HTTP server need a JSON implementation such as <code>micronaut-serde-jackson</code> on the classpath, and cached types must be serializable by it, for example annotated with <code>@Serdeable</code>. Set <code>redis.cache.value-serializer</code>, or <code>redis.caches.&lt;cache-name&gt;.value-serializer</code> for one cache, to use a different serializer.</p>
+</li>
 </ul>
 </div>
 <div class="openblock">
@@ -2462,7 +2465,7 @@ The <a href="../api/io/micronaut/configuration/lettuce/session/RedisSessionStore
 </table>
 </div>
 <div class="paragraph">
-<p>By default sessions values are serialized using Java serialization and stored in Redis hashes. You can configure serialization to instead use Jackson to serialize to JSON if desired:</p>
+<p>By default session values are serialized using the <code>ObjectSerializer</code> available in the bean context and stored in Redis hashes. In most applications, this uses JSON serialization. You can explicitly configure a different serializer if desired:</p>
 </div>
 <div class="openblock">
 <div class="title">Using Jackson Serialization</div>
@@ -2607,6 +2610,33 @@ information.
 
 <div class="paragraph">
 <p>This section documents breaking changes between versions</p>
+</div>
+<div class="sect1">
+<h2 id="_7_3_0">7.3.0</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>Redis caches no longer fall back to Java serialization for values. When no <code>value-serializer</code> is configured, the <code>ObjectSerializer</code> bean from the context is used, which serializes to JSON. Applications that use <code>micronaut-redis-lettuce-cache</code> without an HTTP server or another JSON module need a JSON implementation, such as <code>micronaut-serde-jackson</code>. If no <code>ObjectSerializer</code> bean is present, or there are several, creating the cache fails with a <code>ConfigurationException</code>; set <code>redis.cache.value-serializer</code> to choose one.</p>
+</li>
+<li>
+<p>Cached types must be serializable by that serializer, for example by annotating them with <code>@Serdeable</code> when using Micronaut Serialization. Values are read back as the type the caller asks for, so a <code>@Cacheable</code> method should declare a concrete return type, and <code>getAll(keys)</code> without a type returns maps; use <code>getAll(keys, Argument.of(MyType.class))</code> instead.</p>
+</li>
+<li>
+<p>Values written by earlier versions with Java serialization cannot be read with the new default. They are treated as cache misses: reads with a value supplier, including <code>@Cacheable</code>, recompute and overwrite them, and other reads return empty. Clearing the affected caches when upgrading avoids the recomputation.</p>
+</li>
+<li>
+<p>During a rolling upgrade, old and new instances cannot read each other&#8217;s values. Set a new <code>redis.cache.namespace</code> for the upgraded instances so the two versions use separate keys.</p>
+</li>
+<li>
+<p>A configured <code>key-serializer</code> or <code>value-serializer</code> class that cannot be created now fails with a <code>ConfigurationException</code> instead of silently falling back to the default.</p>
+</li>
+<li>
+<p>Configuring <code>io.micronaut.core.serialize.JdkSerializer</code> explicitly as the <code>value-serializer</code> keeps the previous format, but is not recommended: <code>JdkSerializer</code> is deprecated for removal, and Java deserialization of data that an attacker can write to Redis can lead to remote code execution.</p>
+</li>
+</ul>
+</div>
+</div>
 </div>
 <div class="sect1">
 <h2 id="_7_0_0">7.0.0</h2>

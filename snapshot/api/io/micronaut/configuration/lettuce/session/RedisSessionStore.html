@@ -117,7 +117,7 @@ implements io.micronaut.session.SessionStore&lt;io.micronaut.configuration.lettu
 <h2 id="session-serialization-heading">Session serialization</h2>
 
 <p>Sessions are stored within Redis hashes. The values contained within the sessions are serialized by the <code>ObjectSerializer</code> configured by <a href="RedisHttpSessionConfiguration.html#getValueSerializer()"><code>RedisHttpSessionConfiguration.getValueSerializer()</code></a>
-which by default uses Java serialization. The Jackson Micronaut module includes the ability the configure JSON serialization as an alternative.</p>
+which by default uses the serializer provided by the bean context.</p>
 
 <h2 id="storage-details-heading">Storage Details</h2>
 

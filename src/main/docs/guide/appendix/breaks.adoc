@@ -1,6 +1,6 @@
 This section documents breaking changes between versions
 
-== 7.3.0
+== 7.2.1
 
 - Redis caches no longer fall back to Java serialization for values. When no `value-serializer` is configured, the `ObjectSerializer` bean from the context is used, which serializes to JSON. Applications that use `micronaut-redis-lettuce-cache` without an HTTP server or another JSON module need a JSON implementation, such as `micronaut-serde-jackson`. If no `ObjectSerializer` bean is present, or there are several, creating the cache fails with a `ConfigurationException`; set `redis.cache.value-serializer` to choose one.
 - Cached types must be serializable by that serializer, for example by annotating them with `@Serdeable` when using Micronaut Serialization. Values are read back as the type the caller asks for, so a `@Cacheable` method should declare a concrete return type, and `getAll(keys)` without a type returns maps; use `getAll(keys, Argument.of(MyType.class))` instead.

@@ -13,6 +13,7 @@ dependencies {
     testImplementation(platform(mnTest.boms.testcontainers))
     testImplementation(libs.testcontainers)
     testAnnotationProcessor mn.micronaut.inject.java
+    testCompileOnly mn.micronaut.inject.groovy
 
     testImplementation mn.reactor
     testImplementation mn.micronaut.inject.java

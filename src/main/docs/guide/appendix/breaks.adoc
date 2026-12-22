@@ -1,5 +1,14 @@
 This section documents breaking changes between versions
 
+== 7.3.0
+
+- Redis caches no longer fall back to Java serialization for values. When no `value-serializer` is configured, the `ObjectSerializer` bean from the context is used, which serializes to JSON. Applications that use `micronaut-redis-lettuce-cache` without an HTTP server or another JSON module need a JSON implementation, such as `micronaut-serde-jackson`. If no `ObjectSerializer` bean is present, or there are several, creating the cache fails with a `ConfigurationException`; set `redis.cache.value-serializer` to choose one.
+- Cached types must be serializable by that serializer, for example by annotating them with `@Serdeable` when using Micronaut Serialization. Values are read back as the type the caller asks for, so a `@Cacheable` method should declare a concrete return type, and `getAll(keys)` without a type returns maps; use `getAll(keys, Argument.of(MyType.class))` instead.
+- Values written by earlier versions with Java serialization cannot be read with the new default. They are treated as cache misses: reads with a value supplier, including `@Cacheable`, recompute and overwrite them, and other reads return empty. Clearing the affected caches when upgrading avoids the recomputation.
+- During a rolling upgrade, old and new instances cannot read each other's values. Set a new `redis.cache.namespace` for the upgraded instances so the two versions use separate keys.
+- A configured `key-serializer` or `value-serializer` class that cannot be created now fails with a `ConfigurationException` instead of silently falling back to the default.
+- Configuring `io.micronaut.core.serialize.JdkSerializer` explicitly as the `value-serializer` keeps the previous format, but is not recommended: `JdkSerializer` is deprecated for removal, and Java deserialization of data that an attacker can write to Redis can lead to remote code execution.
+
 == 7.0.0
 
 The following were deprecated in version 6.0.0 and have been removed.

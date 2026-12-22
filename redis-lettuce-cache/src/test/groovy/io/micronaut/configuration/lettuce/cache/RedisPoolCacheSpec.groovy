@@ -322,6 +322,7 @@ class RedisPoolCacheSpec extends RedisSpec {
     }
 
     @Canonical
+    @io.micronaut.serde.annotation.Serdeable
     static class Foo implements Serializable {
         String name
     }

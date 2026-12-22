@@ -1,8 +1,24 @@
 package io.micronaut.configuration.lettuce.session
 
+import io.micronaut.context.ApplicationContext
+import io.micronaut.core.serialize.JdkSerializer
+import io.micronaut.core.serialize.ObjectSerializer
+import io.micronaut.json.JsonObjectSerializer
 import spock.lang.Specification
 
 class RedisHttpSessionConfigurationSpec extends Specification {
+
+    void "JdkSerializer is not an ObjectSerializer bean candidate"() {
+        given:
+        ApplicationContext applicationContext = ApplicationContext.run()
+
+        expect:
+        applicationContext.getBean(ObjectSerializer) instanceof JsonObjectSerializer
+        applicationContext.getBeansOfType(ObjectSerializer).every { !(it instanceof JdkSerializer) }
+
+        cleanup:
+        applicationContext.close()
+    }
 
     void "namespace updates derived session defaults"() {
         given:

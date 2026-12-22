@@ -34,15 +34,18 @@ import io.micronaut.configuration.lettuce.cache.expiration.ConstantExpirationAft
 import io.micronaut.configuration.lettuce.cache.expiration.ExpirationAfterWritePolicy;
 import io.micronaut.context.BeanLocator;
 import io.micronaut.context.exceptions.ConfigurationException;
+import io.micronaut.context.exceptions.NonUniqueBeanException;
 import io.micronaut.core.convert.ConversionService;
-import io.micronaut.core.serialize.JdkSerializer;
 import io.micronaut.core.serialize.ObjectSerializer;
+import io.micronaut.core.serialize.exceptions.SerializationException;
 import io.micronaut.core.type.Argument;
 import io.micronaut.core.util.StringUtils;
 import io.micronaut.retry.RetryOperations;
 import io.micronaut.retry.RetryOperationsFactory;
 import io.micronaut.retry.RetryPolicy;
 import org.jspecify.annotations.NonNull;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -67,6 +70,8 @@ import java.util.stream.Collectors;
 public abstract class AbstractRedisCache<C> implements SyncCache<C>, AutoCloseable {
 
     public static final String INVALID_REDIS_CONNECTION_MESSAGE = "Invalid Redis connection";
+
+    private static final Logger LOG = LoggerFactory.getLogger(AbstractRedisCache.class);
 
     protected final ObjectSerializer keySerializer;
     protected final ObjectSerializer valueSerializer;
@@ -93,25 +98,13 @@ public abstract class AbstractRedisCache<C> implements SyncCache<C>, AutoCloseab
         this.keyPrefix = resolveKeyPrefix(defaultRedisCacheConfiguration, redisCacheConfiguration);
 
 
-        this.keySerializer = redisCacheConfiguration
-                .getKeySerializer()
-                .flatMap(beanLocator::findOrInstantiateBean)
-                .orElse(
-                        defaultRedisCacheConfiguration
-                                .getKeySerializer()
-                                .flatMap(beanLocator::findOrInstantiateBean)
-                                .orElse(newDefaultKeySerializer(redisCacheConfiguration, conversionService))
-                );
+        this.keySerializer = resolveSerializer(redisCacheConfiguration.getKeySerializer(), beanLocator, "key-serializer")
+                .or(() -> resolveSerializer(defaultRedisCacheConfiguration.getKeySerializer(), beanLocator, "key-serializer"))
+                .orElseGet(() -> newDefaultKeySerializer(redisCacheConfiguration, conversionService));
 
-        this.valueSerializer = redisCacheConfiguration
-                .getValueSerializer()
-                .flatMap(beanLocator::findOrInstantiateBean)
-                .orElse(
-                        defaultRedisCacheConfiguration
-                                .getValueSerializer()
-                                .flatMap(beanLocator::findOrInstantiateBean)
-                                .orElse(new JdkSerializer(conversionService))
-                );
+        this.valueSerializer = resolveSerializer(redisCacheConfiguration.getValueSerializer(), beanLocator, "value-serializer")
+                .or(() -> resolveSerializer(defaultRedisCacheConfiguration.getValueSerializer(), beanLocator, "value-serializer"))
+                .orElseGet(() -> findDefaultValueSerializer(beanLocator, keySerializer));
 
         this.expireAfterAccess = redisCacheConfiguration
                 .getExpireAfterAccess()
@@ -169,7 +162,7 @@ public abstract class AbstractRedisCache<C> implements SyncCache<C>, AutoCloseab
     protected <T> T get(byte[] key, Argument<T> requiredType, Supplier<T> supplier, RedisStringCommands<byte[], byte[]> commands) {
         byte[] data = commands.get(key);
         if (data != null) {
-            Optional<T> deserialized = valueSerializer.deserialize(data, requiredType);
+            Optional<T> deserialized = deserializeValue(data, requiredType);
             if (deserialized.isPresent()) {
                 return deserialized.get();
             }
@@ -408,7 +401,7 @@ public abstract class AbstractRedisCache<C> implements SyncCache<C>, AutoCloseab
             K key = orderedKeys.get(i);
             KeyValue<byte[], byte[]> value = values.get(i);
             if (value != null && value.hasValue()) {
-                Optional<T> deserialized = valueSerializer.deserialize(value.getValue(), requiredType);
+                Optional<T> deserialized = deserializeValue(value.getValue(), requiredType);
                 if (deserialized.isPresent()) {
                     resolved.put(key, deserialized.get());
                     if (expireAfterAccess != null) {
@@ -598,6 +591,50 @@ public abstract class AbstractRedisCache<C> implements SyncCache<C>, AutoCloseab
         } catch (ClassNotFoundException e) {
             throw new ConfigurationException("Redis expiration-after-write-policy was not found");
         }
+    }
+
+    /**
+     * Deserializes a value read from Redis. Data that the value serializer cannot read, for example
+     * entries written by an earlier version in a different format, is treated as a cache miss.
+     *
+     * @param data         The serialized value
+     * @param requiredType The required type
+     * @param <T>          The type of the value
+     * @return The value, or empty if there is none or it cannot be read
+     * @since 7.3.0
+     */
+    protected <T> Optional<T> deserializeValue(byte[] data, Argument<T> requiredType) {
+        try {
+            return valueSerializer.deserialize(data, requiredType);
+        } catch (SerializationException e) {
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("Treating unreadable value in Redis cache [{}] as a cache miss: {}", getName(), e.getMessage());
+            }
+            return Optional.empty();
+        }
+    }
+
+    private static Optional<ObjectSerializer> resolveSerializer(Optional<Class<ObjectSerializer>> type, BeanLocator beanLocator, String property) {
+        if (type.isEmpty()) {
+            return Optional.empty();
+        }
+        Class<ObjectSerializer> serializerType = type.get();
+        return Optional.of(beanLocator.findOrInstantiateBean(serializerType)
+                .orElseThrow(() -> new ConfigurationException("Unable to create the Redis cache " + property + " " + serializerType.getName())));
+    }
+
+    private static ObjectSerializer findDefaultValueSerializer(BeanLocator beanLocator, ObjectSerializer keySerializer) {
+        ObjectSerializer serializer;
+        try {
+            serializer = beanLocator.findBean(ObjectSerializer.class)
+                    .orElseThrow(() -> new ConfigurationException("No ObjectSerializer bean configured. Add a JSON serializer, such as micronaut-serde-jackson, or set redis.cache.value-serializer"));
+        } catch (NonUniqueBeanException e) {
+            throw new ConfigurationException("Multiple ObjectSerializer beans found. Set redis.cache.value-serializer to choose the serializer for Redis cache values", e);
+        }
+        if (serializer == keySerializer || serializer instanceof DefaultStringKeySerializer) {
+            throw new ConfigurationException("The only ObjectSerializer bean is a key serializer. Set redis.cache.value-serializer to choose the serializer for Redis cache values");
+        }
+        return serializer;
     }
 
     private DefaultStringKeySerializer newDefaultKeySerializer(RedisCacheConfiguration redisCacheConfiguration, ConversionService conversionService) {

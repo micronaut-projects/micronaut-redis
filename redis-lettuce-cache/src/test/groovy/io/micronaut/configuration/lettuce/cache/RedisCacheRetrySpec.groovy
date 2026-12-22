@@ -10,7 +10,7 @@ import io.lettuce.core.protocol.RedisCommand
 import io.lettuce.core.support.AsyncPool
 import io.micronaut.context.BeanLocator
 import io.micronaut.core.convert.ConversionService
-import io.micronaut.core.serialize.JdkSerializer
+import io.micronaut.core.serialize.ObjectSerializer
 import io.micronaut.core.type.Argument
 import io.micronaut.retry.RetryOperationsFactory
 import io.micronaut.runtime.ApplicationConfiguration
@@ -19,13 +19,17 @@ import spock.lang.Specification
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
+import java.nio.charset.StandardCharsets
+import java.io.InputStream
+import java.io.OutputStream
 
 class RedisCacheRetrySpec extends Specification {
 
     void "redis cache retries failed sync reads before invoking the supplier"() {
         given:
         ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor()
-        byte[] cachedValue = serialize("cached")
+        ObjectSerializer serializer = stringSerializer()
+        byte[] cachedValue = serializer.serialize("cached").get()
         RedisCommands<byte[], byte[]> syncCommands = Mock()
         RedisAsyncCommands<byte[], byte[]> asyncCommands = Mock()
         StatefulRedisConnection<byte[], byte[]> connection = Stub() {
@@ -36,7 +40,7 @@ class RedisCacheRetrySpec extends Specification {
                 defaultConfiguration(),
                 configuration("test", 2, null),
                 ConversionService.SHARED,
-                beanLocator(connection, scheduler)
+                beanLocator(connection, scheduler, serializer)
         )
         int readAttempts = 0
         int supplierCalls = 0
@@ -68,6 +72,7 @@ class RedisCacheRetrySpec extends Specification {
     void "redis cache retries failed sync inserts without recomputing the supplier value"() {
         given:
         ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor()
+        ObjectSerializer serializer = stringSerializer()
         RedisCommands<byte[], byte[]> syncCommands = Mock()
         RedisAsyncCommands<byte[], byte[]> asyncCommands = Mock()
         StatefulRedisConnection<byte[], byte[]> connection = Stub() {
@@ -78,7 +83,7 @@ class RedisCacheRetrySpec extends Specification {
                 defaultConfiguration(),
                 configuration("test", null, 2),
                 ConversionService.SHARED,
-                beanLocator(connection, scheduler)
+                beanLocator(connection, scheduler, serializer)
         )
         int insertAttempts = 0
         int supplierCalls = 0
@@ -110,7 +115,8 @@ class RedisCacheRetrySpec extends Specification {
     void "pooled redis cache retries failed async reads before invoking the supplier"() {
         given:
         ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor()
-        byte[] cachedValue = serialize("cached")
+        ObjectSerializer serializer = stringSerializer()
+        byte[] cachedValue = serializer.serialize("cached").get()
         RedisCommands<byte[], byte[]> syncCommands = Mock()
         RedisAsyncCommands<byte[], byte[]> asyncCommands = Mock()
         StatefulRedisConnection<byte[], byte[]> connection = Stub() {
@@ -124,7 +130,7 @@ class RedisCacheRetrySpec extends Specification {
                 defaultConfiguration(),
                 configuration("test", 2, null),
                 ConversionService.SHARED,
-                stubBeanLocator(scheduler),
+                stubBeanLocator(scheduler, serializer),
                 asyncPool
         )
         int readAttempts = 0
@@ -157,6 +163,7 @@ class RedisCacheRetrySpec extends Specification {
     void "pooled redis cache retries failed async inserts without recomputing the supplier value"() {
         given:
         ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor()
+        ObjectSerializer serializer = stringSerializer()
         RedisCommands<byte[], byte[]> syncCommands = Mock()
         RedisAsyncCommands<byte[], byte[]> asyncCommands = Mock()
         StatefulRedisConnection<byte[], byte[]> connection = Stub() {
@@ -170,7 +177,7 @@ class RedisCacheRetrySpec extends Specification {
                 defaultConfiguration(),
                 configuration("test", null, 2),
                 ConversionService.SHARED,
-                stubBeanLocator(scheduler),
+                stubBeanLocator(scheduler, serializer),
                 asyncPool
         )
         int insertAttempts = 0
@@ -201,7 +208,7 @@ class RedisCacheRetrySpec extends Specification {
         scheduler.shutdownNow()
     }
 
-    private BeanLocator beanLocator(StatefulRedisConnection<byte[], byte[]> connection, ScheduledExecutorService scheduler) {
+    private BeanLocator beanLocator(StatefulRedisConnection<byte[], byte[]> connection, ScheduledExecutorService scheduler, ObjectSerializer serializer) {
         RedisClient redisClient = Stub() {
             connect(_) >> connection
         }
@@ -211,6 +218,9 @@ class RedisCacheRetrySpec extends Specification {
             findBean(_ as Class) >> { Class type ->
                 if (type == RedisClient) {
                     return Optional.of(redisClient)
+                }
+                if (type == ObjectSerializer) {
+                    return Optional.of(serializer)
                 }
                 return Optional.empty()
             }
@@ -223,9 +233,10 @@ class RedisCacheRetrySpec extends Specification {
         }
     }
 
-    private BeanLocator stubBeanLocator(ScheduledExecutorService scheduler) {
+    private BeanLocator stubBeanLocator(ScheduledExecutorService scheduler, ObjectSerializer serializer) {
         RetryOperationsFactory retryOperationsFactory = RetryOperationsFactory.create(scheduler)
         Stub(BeanLocator) {
+            findBean(ObjectSerializer) >> Optional.of(serializer)
             findOrInstantiateBean(_ as Class) >> { Class type ->
                 if (type == RetryOperationsFactory) {
                     return Optional.of(retryOperationsFactory)
@@ -250,8 +261,20 @@ class RedisCacheRetrySpec extends Specification {
         return configuration
     }
 
-    private static byte[] serialize(String value) {
-        return new JdkSerializer(ConversionService.SHARED).serialize(value).get()
+    private ObjectSerializer stringSerializer() {
+        return new StringObjectSerializer()
+    }
+
+    private static final class StringObjectSerializer implements ObjectSerializer {
+        @Override
+        void serialize(Object object, OutputStream outputStream) {
+            outputStream.write(object.toString().getBytes(StandardCharsets.UTF_8))
+        }
+
+        @Override
+        def <T> Optional<T> deserialize(InputStream inputStream, Class<T> requiredType) {
+            return Optional.of((T) new String(inputStream.readAllBytes(), StandardCharsets.UTF_8))
+        }
     }
 
     private <T> RedisFuture<T> completedRedisFuture(T value) {

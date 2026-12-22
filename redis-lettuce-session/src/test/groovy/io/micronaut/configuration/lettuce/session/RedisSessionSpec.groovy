@@ -4,6 +4,7 @@ import io.micronaut.configuration.lettuce.RedisSpec
 import io.micronaut.context.ApplicationContext
 import io.micronaut.context.event.ApplicationEventListener
 import io.micronaut.jackson.serialize.JacksonObjectSerializer
+import io.micronaut.json.JsonObjectSerializer
 import io.micronaut.redis.test.RedisContainerUtils
 import io.micronaut.serde.annotation.Serdeable
 import io.micronaut.session.Session
@@ -43,6 +44,7 @@ class RedisSessionSpec extends RedisSpec {
         Session saved = sessionStore.save(session).get()
 
         then:"The session created event is fired and the session is valid"
+        sessionStore.valueSerializer instanceof JsonObjectSerializer
         conditions.eventually {
             assert listener.events.size() == 1
             assert listener.events.first() instanceof SessionCreatedEvent

@@ -163,17 +163,55 @@ class RedisReloadTest {
         }
         """;
 
+    /**
+     * A resources mutator of the application, which sizes the I/O thread pool of every client, so that the resources a
+     * client was built on show whether it was built with it.
+     */
+    private static final String MUTATOR = """
+        package example;
+
+        import io.lettuce.core.resource.ClientResources;
+        import io.micronaut.configuration.lettuce.AbstractRedisConfiguration;
+        import io.micronaut.configuration.lettuce.ClientResourcesMutator;
+        import jakarta.inject.Singleton;
+
+        @Singleton
+        public class IoThreadsMutator implements ClientResourcesMutator {
+            @Override
+            public void mutate(ClientResources.Builder builder, AbstractRedisConfiguration config) {
+                builder.ioThreadPoolSize(%d);
+            }
+        }
+        """;
+
+    /**
+     * A resources mutator that is no bean, which no client is given, so that adding it keeps the clients.
+     */
+    private static final String PLAIN_MUTATOR = """
+        package example;
+
+        import io.lettuce.core.resource.ClientResources;
+        import io.micronaut.configuration.lettuce.AbstractRedisConfiguration;
+        import io.micronaut.configuration.lettuce.ClientResourcesMutator;
+
+        public class PlainMutator implements ClientResourcesMutator {
+            @Override
+            public void mutate(ClientResources.Builder builder, AbstractRedisConfiguration config) {
+                builder.ioThreadPoolSize(1);
+            }
+        }
+        """;
+
     private static final String SERIALIZER_PREFIX = "example.serializer.prefix";
 
     /**
      * The value serializer of the books cache, which writes the values with the prefix it was created with, so that a
      * change of its behaviour, which the test makes by changing the prefix, shows in Redis once the cache creates it
-     * again.
+     * again. Its annotation makes it a bean, or only introspected, which the cache instantiates.
      */
     private static final String SERIALIZER = """
         package example;
 
-        import io.micronaut.core.annotation.Introspected;
         import io.micronaut.core.serialize.ObjectSerializer;
 
         import java.io.IOException;
@@ -183,7 +221,7 @@ class RedisReloadTest {
         import java.nio.charset.StandardCharsets;
         import java.util.Optional;
 
-        @Introspected
+        @%s
         public class PrefixSerializer implements ObjectSerializer {
             private final String prefix = System.getProperty("%s", "");
 
@@ -206,7 +244,9 @@ class RedisReloadTest {
                 }
             }
         }
-        """.formatted(SERIALIZER_PREFIX);
+        """;
+    private static final String INTROSPECTED = "io.micronaut.core.annotation.Introspected";
+    private static final String SINGLETON = "jakarta.inject.Singleton";
 
     /**
      * Configures the books cache with the serializer of the application. A class name in the configuration would name
@@ -285,6 +325,8 @@ class RedisReloadTest {
 
             harness.source("example.Listener", LISTENER.formatted(CHANNEL, "second"));
             harness.source("example.ManualListener", MANUAL_LISTENER.formatted(MANUAL_CHANNEL, "second"));
+            // a mutator that is no bean is given to no client
+            harness.source("example.PlainMutator", PLAIN_MUTATOR);
             harness.reload();
             assertEquals(2, harness.generation());
             ApplicationContext second = harness.context();
@@ -398,11 +440,21 @@ class RedisReloadTest {
 
     @Test
     void aSerializerChangedInPlaceRecreatesTheCachesAndARetiredClassloaderRegistersTheListenersAgain() throws Exception {
+        serializerChangedInPlace(INTROSPECTED);
+    }
+
+    @Test
+    void aSingletonSerializerChangedInPlaceIsCreatedAgainForTheRecreatedCaches() throws Exception {
+        // the cache would be given the singleton created before the change again
+        serializerChangedInPlace(SINGLETON);
+    }
+
+    private void serializerChangedInPlace(String annotation) throws Exception {
         System.setProperty(SERIALIZER_PREFIX, "first:");
         try (ReloadHarness harness = ReloadHarness.inDirectory(project)) {
             properties(harness);
             harness.source("example.Listener", LISTENER.formatted(CHANNEL, "first"));
-            harness.source("example.PrefixSerializer", SERIALIZER);
+            harness.source("example.PrefixSerializer", SERIALIZER.formatted(annotation, SERIALIZER_PREFIX));
             harness.source("example.SerializerConfigurer", SERIALIZER_CONFIGURER);
             harness.start();
             awaitTrue("the listener subscribes", () -> subscribers(CHANNEL) == 1);
@@ -496,6 +548,74 @@ class RedisReloadTest {
             first = null;
             second = null;
             namedClient = null;
+
+            ReloadTck.assertRetiredGenerationsCollected(harness);
+        }
+    }
+
+    @Test
+    void aCodecTheRestartAddsClosesTheNamedConnectionThatHadNoneAndOpensItWithTheCodec() throws Exception {
+        try (ReloadHarness harness = ReloadHarness.inDirectory(project)) {
+            properties(harness);
+            harness.source("example.Listener", LISTENER.formatted(CHANNEL, "first"));
+            harness.start();
+            StatefulRedisConnection<String, String> first = namedConnection(harness.context());
+            first.sync().set("added-codec", "value");
+            assertEquals("value", publisher.sync().get("added-codec"), "the connection writes with the default codec");
+            RedisClient namedClient = harness.context().getBean(RedisClient.class, Qualifiers.byName("other"));
+
+            // nothing the connection received changes: the codec of its name is added
+            harness.source("example.OtherCodec", CODEC.formatted("second"));
+            harness.reload();
+            assertEquals(2, harness.generation());
+
+            StatefulRedisConnection<String, String> second = namedConnection(harness.context());
+            assertNotSame(first, second);
+            assertFalse(first.isOpen(), "the connection opened without the codec is closed");
+            assertSame(namedClient, harness.context().getBean(RedisClient.class, Qualifiers.byName("other")), "the client is kept");
+            second.sync().set("added-codec", "value");
+            assertEquals("second:value", publisher.sync().get("added-codec"), "the new connection writes with the added codec");
+            first = null;
+            second = null;
+            namedClient = null;
+
+            ReloadTck.assertRetiredGenerationsCollected(harness);
+        }
+    }
+
+    @Test
+    void aResourcesMutatorTheRestartAddsReleasesTheClientsWhichAreBuiltWithIt() throws Exception {
+        try (ReloadHarness harness = ReloadHarness.inDirectory(project)) {
+            properties(harness);
+            harness.source("example.Listener", LISTENER.formatted(CHANNEL, "first"));
+            harness.start();
+            ApplicationContext first = harness.context();
+            RedisClient client = first.getBean(RedisClient.class);
+            RedisClient namedClient = first.getBean(RedisClient.class, Qualifiers.byName("other"));
+            StatefulRedisConnection<?, ?> connection = first.getBean(StatefulRedisConnection.class);
+            int ioThreads = client.getResources().ioThreadPoolSize();
+            first.getBean(RedisCache.class, Qualifiers.byName("books")).put("mutated", "value");
+            first = null;
+
+            // nothing the clients received changes: a mutator is added
+            harness.source("example.IoThreadsMutator", MUTATOR.formatted(ioThreads + 1));
+            harness.reload();
+            assertEquals(2, harness.generation());
+
+            ApplicationContext second = harness.context();
+            RedisClient secondClient = second.getBean(RedisClient.class);
+            assertNotSame(client, secondClient);
+            assertNotSame(namedClient, second.getBean(RedisClient.class, Qualifiers.byName("other")));
+            assertEquals(ioThreads + 1, secondClient.getResources().ioThreadPoolSize(), "the client is built with the added mutator");
+            assertEquals(ioThreads + 1, second.getBean(RedisClient.class, Qualifiers.byName("other")).getResources().ioThreadPoolSize());
+            assertFalse(connection.isOpen(), "the connection of the released client is closed");
+            // the cache is on a connection of the new client
+            assertEquals("value", second.getBean(RedisCache.class, Qualifiers.byName("books")).get("mutated", String.class).orElse(null));
+            client = null;
+            namedClient = null;
+            connection = null;
+            secondClient = null;
+            second = null;
 
             ReloadTck.assertRetiredGenerationsCollected(harness);
         }

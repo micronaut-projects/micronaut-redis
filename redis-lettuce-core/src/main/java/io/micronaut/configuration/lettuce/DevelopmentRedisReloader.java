@@ -15,6 +15,9 @@
  */
 package io.micronaut.configuration.lettuce;
 
+import io.lettuce.core.AbstractRedisClient;
+import io.lettuce.core.api.StatefulConnection;
+import io.lettuce.core.codec.RedisCodec;
 import io.micronaut.context.BeanContext;
 import io.micronaut.context.BeanRegistration;
 import io.micronaut.context.Qualifier;
@@ -23,6 +26,7 @@ import io.micronaut.context.annotation.Context;
 import io.micronaut.context.env.DevelopmentActive;
 import io.micronaut.context.event.BeanCreatedEvent;
 import io.micronaut.context.event.BeanCreatedEventListener;
+import io.micronaut.context.reload.BeanRetentionPolicy;
 import io.micronaut.context.reload.ClassChange;
 import io.micronaut.context.reload.ClassChangeEvent;
 import io.micronaut.context.reload.ReloadStrategy;
@@ -42,6 +46,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.lang.annotation.Annotation;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -60,11 +65,19 @@ import java.util.stream.Stream;
  * listeners to them, which Lettuce offers no way to list, so they are closed with the generation that added them,
  * together with its listeners and subscriptions.</p>
  *
+ * <p>What a kept bean received is checked by the context, but a bean that was not there when it was created is not:
+ * a kept client would go on without a {@link ClientResourcesMutator} the next generation adds, and a kept connection
+ * on the default codec without the {@link RedisCodec} of its name the next generation adds. As a
+ * {@link BeanRetentionPolicy}, this bean refuses to keep the clients when the classes of the restart add or change the
+ * definition of a mutator bean, and the connections when they add or change that of a codec bean: the next
+ * generation creates them again from what it defines.</p>
+ *
  * <p><b>In place.</b></p>
  * <ul>
  *     <li>A Redis cache resolves its key and value serializers and its expiration policy as it is created, and keeps
  *     them. A definition of an {@link ObjectSerializer} or an expiration policy registered or removed, or a class of one
- *     of them changed in place, recreates the Redis caches: the beans that received one, such as the cache manager, are
+ *     of them changed in place, recreates the Redis caches, after the singletons of a class changed in place, which
+ *     would otherwise be given to them again as they were: the beans that received one, such as the cache manager, are
  *     destroyed with it, as the dependency graph records, and created again on top of the new caches, which receive
  *     the same connection from {@link RedisModuleConnections}.</li>
  *     <li>A definition of a {@code @RedisListener} bean or of a Pub/Sub listener exception handler registered or
@@ -88,7 +101,7 @@ import java.util.stream.Stream;
 @Internal
 @Context
 @DevelopmentActive
-final class DevelopmentRedisReloader implements BeanCreatedEventListener<RedisModuleConnections> {
+final class DevelopmentRedisReloader implements BeanCreatedEventListener<RedisModuleConnections>, BeanRetentionPolicy {
 
     private static final Logger LOG = LoggerFactory.getLogger(DevelopmentRedisReloader.class);
 
@@ -113,6 +126,14 @@ final class DevelopmentRedisReloader implements BeanCreatedEventListener<RedisMo
     private final @Nullable Class<?> processorType;
     private final @Nullable Class<?> exceptionHandlerType;
     private final Qualifier<Object> listeners = new ListenerQualifier();
+    /**
+     * Whether the classes of the restart in progress add or change a resources mutator, which a kept client would miss.
+     */
+    private volatile boolean mutatorsChanged;
+    /**
+     * Whether the classes of the restart in progress add or change a codec, which a kept connection would miss.
+     */
+    private volatile boolean codecsChanged;
 
     /**
      * @param beanContext The context, watched when it can be
@@ -136,10 +157,34 @@ final class DevelopmentRedisReloader implements BeanCreatedEventListener<RedisMo
                     watchable.definitions(exceptionHandlerType).watch(new DefinitionsWatcher<>(true));
                 }
             }
-            if (cacheType != null || processorType != null) {
-                watchable.classChanges().watch(new ClassWatcher());
-            }
+            // a restart is followed for the clients and connections, which every Redis module has
+            watchable.classChanges().watch(new ClassWatcher());
         }
+    }
+
+    /**
+     * Refuses to keep the clients when the restart adds or changes a resources mutator, and the connections when it adds
+     * or changes a codec: what they were built from does not tell the context that they would miss it.
+     *
+     * @param registration The bean's registration
+     * @return {@link Decision#REFUSE} for a client or connection the restart would leave without what it adds,
+     * {@link Decision#ABSTAIN} otherwise
+     */
+    @Override
+    public Decision decide(BeanRegistration<?> registration) {
+        if (!mutatorsChanged && !codecsChanged) {
+            return Decision.ABSTAIN;
+        }
+        Object bean = registration.bean();
+        if (mutatorsChanged && bean instanceof AbstractRedisClient) {
+            LOG.debug("The Redis client [{}] is not retained across the restart: it changes the resources mutators", bean);
+            return Decision.REFUSE;
+        }
+        if (codecsChanged && bean instanceof StatefulConnection<?, ?>) {
+            LOG.debug("The Redis connection [{}] is not retained across the restart: it changes the codecs", bean);
+            return Decision.REFUSE;
+        }
+        return Decision.ABSTAIN;
     }
 
     /**
@@ -159,20 +204,27 @@ final class DevelopmentRedisReloader implements BeanCreatedEventListener<RedisMo
 
     private void onClassChange(ClassChangeEvent change) {
         if (change.strategy() == ReloadStrategy.RESTART) {
-            // the next generation creates its own caches and subscribes again, on the connections that are kept
+            // published to the context that stops before it decides what it keeps. The next generation creates its own
+            // caches and subscribes again, on the connections that are kept
+            mutatorsChanged = definesAny(change, ClientResourcesMutator.class);
+            codecsChanged = definesAny(change, RedisCodec.class);
             return;
         }
         if (!change.retiredLoaders().isEmpty()) {
-            recreateCaches("a reload retired a classloader");
+            recreateCaches(Set.of(), "a reload retired a classloader");
             reregisterListeners(List.of(), "a reload retired a classloader");
             return;
         }
         boolean caches = false;
+        Set<String> changedResolved = new HashSet<>();
         List<String> changedListeners = new ArrayList<>();
         for (ClassChange classChange : change.changes()) {
             String className = classChange.className();
             Class<?> type = load(className, change.newLoader());
-            if (!cacheResolvedTypes.isEmpty() && (isAssignable(cacheResolvedTypes, type) || wasDefinedAs(className, false))) {
+            if (!cacheResolvedTypes.isEmpty() && isAssignable(cacheResolvedTypes, type)) {
+                caches = true;
+                changedResolved.add(className);
+            } else if (!cacheResolvedTypes.isEmpty() && wasDefinedAs(className, false)) {
                 caches = true;
             }
             if (processorType != null && (isListener(type) || wasDefinedAs(className, true))) {
@@ -180,7 +232,7 @@ final class DevelopmentRedisReloader implements BeanCreatedEventListener<RedisMo
             }
         }
         if (caches) {
-            recreateCaches("a serializer or an expiration policy changed");
+            recreateCaches(changedResolved, "a serializer or an expiration policy changed");
         }
         if (!changedListeners.isEmpty()) {
             reregisterListeners(changedListeners, changedListeners + " changed");
@@ -193,6 +245,38 @@ final class DevelopmentRedisReloader implements BeanCreatedEventListener<RedisMo
         } catch (ClassNotFoundException | LinkageError e) {
             // removed, or not loadable on its own: nothing of the new generation is built from it
             return null;
+        }
+    }
+
+    /**
+     * Whether a class the change adds or modifies is a bean definition of the type, that of a class or of a factory
+     * method: a class that becomes a bean comes with its definition, and a class that is no bean is given to no client
+     * or connection. A class a kept bean received is not kept when it changes, nor when it is removed, as a bean that
+     * received one of its instances holds a replaced class.
+     */
+    private static boolean definesAny(ClassChangeEvent change, Class<?> type) {
+        for (ClassChange classChange : change.changes()) {
+            if (classChange.kind() == ClassChange.Kind.REMOVED) {
+                continue;
+            }
+            Class<?> changed = load(classChange.className(), change.newLoader());
+            if (changed != null && definesBeanOf(changed, type)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean definesBeanOf(Class<?> changed, Class<?> type) {
+        if (!BeanDefinitionReference.class.isAssignableFrom(changed) || Modifier.isAbstract(changed.getModifiers())) {
+            return false;
+        }
+        try {
+            BeanDefinitionReference<?> reference = (BeanDefinitionReference<?>) changed.getDeclaredConstructor().newInstance();
+            return type.isAssignableFrom(reference.getBeanType());
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            // a definition that does not load: what it defines is unknown, so it counts
+            return true;
         }
     }
 
@@ -255,9 +339,27 @@ final class DevelopmentRedisReloader implements BeanCreatedEventListener<RedisMo
         return false;
     }
 
-    private void recreateCaches(String reason) {
+    /**
+     * Recreates the singletons of the changed serializer and expiration policy classes, which the caches would otherwise
+     * be given again as they were, then the caches, which resolve them as they are created again.
+     *
+     * @param changed The serializer and expiration policy classes changed in place, by name
+     * @param reason Why, for the log
+     */
+    private void recreateCaches(Set<String> changed, String reason) {
         if (cacheType == null || !(beanContext instanceof WatchableBeanContext context)) {
             return;
+        }
+        // taken first: recreating a singleton destroys the beans that received it, as the graph records them
+        List<Object> resolved = new ArrayList<>();
+        if (!changed.isEmpty()) {
+            for (Class<?> type : cacheResolvedTypes) {
+                for (BeanRegistration<?> registration : beanContext.getActiveBeanRegistrations(type)) {
+                    if (changed.contains(registration.getBeanDefinition().getBeanType().getName())) {
+                        add(resolved, registration.bean());
+                    }
+                }
+            }
         }
         List<Object> caches = new ArrayList<>();
         for (BeanRegistration<?> registration : beanContext.getActiveBeanRegistrations(cacheType)) {
@@ -267,7 +369,11 @@ final class DevelopmentRedisReloader implements BeanCreatedEventListener<RedisMo
             return;
         }
         LOG.debug("Recreating the Redis caches: {}", reason);
+        for (Object bean : resolved) {
+            context.recreate(bean);
+        }
         for (Object cache : caches) {
+            // false for a cache destroyed with a singleton recreated before it: the context created it again already
             context.recreate(cache);
         }
     }
@@ -348,7 +454,7 @@ final class DevelopmentRedisReloader implements BeanCreatedEventListener<RedisMo
             if (listener) {
                 reregisterListeners(names(change), "listener definitions changed");
             } else {
-                recreateCaches("serializer or expiration policy definitions changed");
+                recreateCaches(Set.of(), "serializer or expiration policy definitions changed");
             }
         }
 

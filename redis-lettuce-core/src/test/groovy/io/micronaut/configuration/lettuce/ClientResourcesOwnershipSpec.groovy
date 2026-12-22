@@ -1,5 +1,6 @@
 package io.micronaut.configuration.lettuce
 
+import io.lettuce.core.CredentialsProvider
 import io.lettuce.core.RedisClient
 import io.lettuce.core.RedisCredentials
 import io.lettuce.core.RedisCredentialsProvider
@@ -18,6 +19,7 @@ import spock.util.concurrent.PollingConditions
 
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Proxy
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -113,6 +115,38 @@ class ClientResourcesOwnershipSpec extends Specification {
 
         cleanup:
         resources.shutdown()
+        application.close()
+    }
+
+    void "in development mode a client whose asynchronous credentials provider is a class of the application is not retained"() {
+        given: 'a provider of the plain asynchronous interface, which Lettuce wraps in an adapter of its own'
+        ResourceOwningClients clients = new ResourceOwningClients()
+        ClientResources resources = DefaultClientResources.create()
+        URLClassLoader application = new URLClassLoader(new URL[0], getClass().classLoader)
+        InvocationHandler handler = { proxy, method, args ->
+            method.name == 'resolveCredentialsAsync' ? CompletableFuture.completedFuture(RedisCredentials.just('user', 'secret')) : false
+        }
+        CredentialsProvider provider = (CredentialsProvider) Proxy.newProxyInstance(application, [CredentialsProvider] as Class[], handler)
+        RedisURI uri = RedisURI.create('redis://localhost:6379')
+        uri.setCredentialsProvider(provider)
+        RedisURI cluster = RedisURI.create('redis://localhost:7001')
+        cluster.setCredentialsProvider(provider)
+
+        when:
+        RedisClient refused = clients.redisClient(resources, uri)
+        RedisClusterClient refusedCluster = clients.redisClusterClient(resources, [cluster])
+
+        then: 'the provider is checked as it was set, not as the adapter that hides its class'
+        !(uri.credentialsProvider.is(provider))
+        clients.decide(new BeanRegistration<>(BeanIdentifier.of('refused'), null, refused)) == BeanRetentionPolicy.Decision.REFUSE
+        clients.decide(new BeanRegistration<>(BeanIdentifier.of('cluster'), null, refusedCluster)) == BeanRetentionPolicy.Decision.REFUSE
+
+        and: 'the copy of the URI holds it as it was set'
+        redisUriOf(refused).credentialsProviderAsync.is(provider)
+
+        cleanup:
+        refused.shutdown()
+        refusedCluster.shutdown()
         application.close()
     }
 

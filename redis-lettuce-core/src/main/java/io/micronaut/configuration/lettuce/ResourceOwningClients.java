@@ -15,8 +15,8 @@
  */
 package io.micronaut.configuration.lettuce;
 
+import io.lettuce.core.CredentialsProvider;
 import io.lettuce.core.RedisClient;
-import io.lettuce.core.RedisCredentialsProvider;
 import io.lettuce.core.RedisURI;
 import io.lettuce.core.cluster.RedisClusterClient;
 import io.lettuce.core.resource.ClientResources;
@@ -51,8 +51,9 @@ import java.util.concurrent.TimeUnit;
  * a {@link RedisURI} too: a client that development mode keeps across a restart holds no configuration of the
  * stopped application.</p>
  *
- * <p>A URI can carry a {@link RedisCredentialsProvider} that the application set on the configuration, which the
- * context does not see, since it is not injected. As the {@link BeanRetentionPolicy} of these clients, this bean
+ * <p>A URI can carry a {@link CredentialsProvider} that the application set on the configuration, which the context
+ * does not see, since it is not injected. It is read as it was set: Lettuce wraps a provider that only resolves the
+ * credentials asynchronously in an adapter of its own, which would hide the class of the application. As the {@link BeanRetentionPolicy} of these clients, this bean
  * refuses to keep a client whose URIs carry a credentials provider of a class of the application: the client would
  * keep asking the stopped application for credentials, and keep it reachable.</p>
  *
@@ -130,7 +131,7 @@ final class ResourceOwningClients implements BeanRetentionPolicy {
      */
     private static @Nullable String applicationCredentials(Iterable<RedisURI> uris) {
         for (RedisURI uri : uris) {
-            RedisCredentialsProvider provider = uri.getCredentialsProvider();
+            CredentialsProvider provider = uri.getCredentialsProviderAsync();
             if (provider != null && isApplicationClass(provider.getClass())) {
                 return provider.getClass().getName();
             }
@@ -262,8 +263,10 @@ final class ResourceOwningClients implements BeanRetentionPolicy {
         if (uri.getTimeout() != null) {
             copy.setTimeout(uri.getTimeout());
         }
-        if (uri.getCredentialsProvider() != null) {
-            copy.setCredentialsProvider(uri.getCredentialsProvider());
+        // as it was set, rather than the adapter Lettuce wraps an asynchronous provider in
+        CredentialsProvider credentials = uri.getCredentialsProviderAsync();
+        if (credentials != null) {
+            copy.setCredentialsProvider(credentials);
         }
         return copy;
     }

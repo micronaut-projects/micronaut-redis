@@ -32,7 +32,9 @@ import java.util.concurrent.BlockingQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CompletionStage
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.function.Consumer
 
 class RedisPubSubSpec extends RedisSpec {
 
@@ -186,6 +188,49 @@ class RedisPubSubSpec extends RedisSpec {
             shutdown.toCompletableFuture().isDone()
             listener.messages.poll() == "books.slow:Dune"
         }
+    }
+
+    void "a delivery queued for a listener before it is removed is dropped"() {
+        given:
+        assumeDocker()
+        applicationContext = runApplicationContext(
+            'redis.port': RedisContainerUtils.getRedisPort()
+        )
+        RedisPubSubListenerRegistry registry = applicationContext.getBean(RedisPubSubListenerRegistry)
+        RedisPubSubPublisher publisher = applicationContext.getBean(RedisPubSubPublisher)
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<Runnable>())
+        CountDownLatch busy = new CountDownLatch(1)
+        CountDownLatch release = new CountDownLatch(1)
+        executor.execute { busy.countDown(); release.await() }
+        BlockingQueue<RedisMessage> received = new LinkedBlockingQueue<>()
+        Consumer<RedisMessage> consumer = { RedisMessage message -> received.add(message) } as Consumer<RedisMessage>
+        registry.subscribe(null, [new RedisPubSubListenerRegistry.ChannelSubscription('books.queued', false)] as Set, executor, consumer)
+
+        expect: 'the only thread of the executor is busy'
+        busy.await(5, TimeUnit.SECONDS)
+
+        when: 'a message is published'
+        publisher.publish("books.queued", "Dune")
+
+        then: 'its delivery waits on the executor'
+        new PollingConditions(timeout: 5).eventually {
+            assert executor.queue.size() == 1
+        }
+
+        when: 'the listener is removed before the delivery runs'
+        registry.unsubscribe(consumer)
+        release.countDown()
+
+        then: 'the delivery runs without invoking it'
+        new PollingConditions(timeout: 5).eventually {
+            assert executor.completedTaskCount == 2
+        }
+        received.isEmpty()
+        registry.reportActiveTasks().orElseThrow() == 0
+
+        cleanup:
+        release.countDown()
+        executor.shutdownNow()
     }
 
     private static void assumeDocker() {

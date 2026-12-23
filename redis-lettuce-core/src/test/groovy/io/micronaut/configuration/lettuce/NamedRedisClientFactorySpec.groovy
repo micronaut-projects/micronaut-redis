@@ -7,13 +7,56 @@ import io.lettuce.core.codec.RedisCodec
 import io.lettuce.core.resource.ClientResources
 import io.lettuce.core.resource.DefaultClientResources
 import io.lettuce.core.pubsub.StatefulRedisPubSubConnection
+import io.micronaut.context.ApplicationContext
 import io.micronaut.context.BeanLocator
-import spock.lang.Specification
+import io.micronaut.inject.qualifiers.Qualifiers
+import io.micronaut.redis.test.RedisContainerUtils
 
 import java.net.URI
 import java.util.Optional
 
-class NamedRedisClientFactorySpec extends Specification {
+class NamedRedisClientFactorySpec extends RedisSpec {
+
+    void "the deprecated methods of the factory the context creates look up what the beans are built from"() {
+        given:
+        ApplicationContext context = ApplicationContext.run([
+                'redis.servers.reports.uri': RedisContainerUtils.getRedisPort("redis://localhost")
+        ])
+        NamedRedisClientFactory<String, String> factory = context.getBean(NamedRedisClientFactory)
+        NamedRedisServersConfiguration configuration = context.getBean(NamedRedisServersConfiguration, Qualifiers.byName('reports'))
+        RedisClient namedClient = context.getBean(RedisClient, Qualifiers.byName('reports'))
+
+        when:
+        StatefulRedisConnection<String, String> connection = factory.redisConnection(configuration)
+        StatefulRedisPubSubConnection<String, String> pubSubConnection = factory.redisPubSubConnection(configuration)
+        RedisClient client = factory.redisClient(configuration, [])
+
+        then: 'the connections are opened on the client of the server, with the default codec'
+        connection.sync().ping() == 'PONG'
+        pubSubConnection.sync().ping() == 'PONG'
+        connection.sync().set('named-factory', 'value') == 'OK'
+        connection.sync().get('named-factory') == 'value'
+        client != null
+        !client.is(namedClient)
+
+        cleanup:
+        connection?.close()
+        pubSubConnection?.close()
+        client?.shutdown()
+        context.close()
+    }
+
+    void "a factory created with the codec alone refuses the deprecated methods"() {
+        given:
+        NamedRedisClientFactory<String, String> factory = new NamedRedisClientFactory<>(Mock(RedisCodec))
+        NamedRedisServersConfiguration configuration = new NamedRedisServersConfiguration("reports")
+
+        when:
+        factory.redisConnection(configuration)
+
+        then:
+        thrown(IllegalStateException)
+    }
 
     void "prefers named client resources when creating redis clients"() {
         given:

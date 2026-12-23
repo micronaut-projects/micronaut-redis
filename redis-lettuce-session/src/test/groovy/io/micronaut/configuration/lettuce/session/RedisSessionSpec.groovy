@@ -1,11 +1,16 @@
 package io.micronaut.configuration.lettuce.session
 
 import io.micronaut.configuration.lettuce.RedisSpec
+import io.lettuce.core.api.StatefulConnection
+import io.lettuce.core.pubsub.StatefulRedisPubSubConnection
 import io.micronaut.context.ApplicationContext
+import io.micronaut.context.env.DevelopmentMode
 import io.micronaut.context.event.ApplicationEventListener
 import io.micronaut.jackson.serialize.JacksonObjectSerializer
+import io.micronaut.inject.qualifiers.Qualifiers
 import io.micronaut.json.JsonObjectSerializer
 import io.micronaut.redis.test.RedisContainerUtils
+import io.micronaut.scheduling.TaskExecutors
 import io.micronaut.serde.annotation.Serdeable
 import io.micronaut.session.Session
 import io.micronaut.session.event.AbstractSessionEvent
@@ -19,6 +24,8 @@ import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoField
 import java.time.temporal.ChronoUnit
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.ScheduledFuture
 
 /**
  * @author Graeme Rocher
@@ -251,6 +258,46 @@ class RedisSessionSpec extends RedisSpec {
 
         cleanup:
         applicationContext.stop()
+    }
+
+    void "closing the store cancels its expiry check and removes its listener while the context runs"() {
+        given:
+        ApplicationContext applicationContext = ApplicationContext.run(
+                'micronaut.session.http.redis.enabled': 'true',
+                'redis.port': RedisContainerUtils.getRedisPort(),
+                (DevelopmentMode.PROPERTY): developmentMode
+        )
+        RedisSessionStore sessionStore = applicationContext.getBean(RedisSessionStore)
+        ScheduledFuture<?> expiredSessionCheck = sessionStore.@expiredSessionCheck
+        StatefulRedisPubSubConnection<String, String> pubSubConnection = sessionStore.@pubSubConnection
+        StatefulConnection<byte[], byte[]> connection = sessionStore.@connection
+        ExecutorService scheduler = applicationContext.getBean(ExecutorService, Qualifiers.byName(TaskExecutors.SCHEDULED))
+
+        expect: 'the store checks for expired sessions and listens on the Pub/Sub connection'
+        !expiredSessionCheck.isCancelled()
+        listeners(pubSubConnection).any { it.is(sessionStore) }
+
+        when: 'the store closes while its scheduler and Pub/Sub connection stay live'
+        sessionStore.close()
+
+        then: 'its expiry check is cancelled and the connection no longer notifies it'
+        expiredSessionCheck.isCancelled()
+        !scheduler.isShutdown()
+        pubSubConnection.isOpen()
+        !listeners(pubSubConnection).any { it.is(sessionStore) }
+
+        and: 'its own connection closes with it, unless development mode holds it for the next generation'
+        connection.isOpen() == developmentMode
+
+        cleanup:
+        applicationContext.stop()
+
+        where:
+        developmentMode << [false, true]
+    }
+
+    private static List<?> listeners(StatefulRedisPubSubConnection<String, String> connection) {
+        return connection.@endpoint.@listeners as List<?>
     }
 
     @Serdeable

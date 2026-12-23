@@ -1,3 +1,12 @@
 plugins {
     id "io.micronaut.build.internal.parent"
 }
+
+// the CI scripts under .github are not part of the library
+plugins.withId("org.sonarqube") {
+    sonarqube {
+        properties {
+            property "sonar.coverage.exclusions", ".github/**/*"
+        }
+    }
+}

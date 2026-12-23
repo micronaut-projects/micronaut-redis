@@ -109,7 +109,11 @@ Once you have the above configuration in place you can inject one of the followi
 * `io.lettuce.core.support.AsyncPool<io.lettuce.core.cluster.api.StatefulRedisClusterConnection<K, V>>` - An optional cluster-aware pool available when `redis.uris` is configured
 * `io.lettuce.core.pubsub.StatefulRedisPubSubConnection` - A connection interface for dealing with Redis Pub/Sub
 
+[.lang-java.lang-kotlin.lang-groovy.lang-python]
 The following example demonstrates the use of the `StatefulRedisConnection` interface's synchronous API:
+
+[.lang-typescript]
+The following example demonstrates the use of the `StatefulRedisConnection` interface's asynchronous API. TypeScript runs on event loops, which must not block, so `await` the results of a command:
 
 .Using StatefulRedisConnection
 snippet::io.micronaut.configuration.lettuce.docs.RedisClientCommands[tags="commands", project-base="docs-examples/codecs"]

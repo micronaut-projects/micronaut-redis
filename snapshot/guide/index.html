@@ -62,11 +62,13 @@
                                 
                                 <div class="toc-item" style="margin-left:0"><a href="#sessions"><strong>8</strong><span>Session State with Redis</span></a></div>
                                 
-                                <div class="toc-item" style="margin-left:0"><a href="#graalvm"><strong>9</strong><span>GraalVM support</span></a></div>
+                                <div class="toc-item" style="margin-left:0"><a href="#devmode"><strong>9</strong><span>Development Mode Reloading</span></a></div>
                                 
-                                <div class="toc-item" style="margin-left:0"><a href="#repository"><strong>10</strong><span>Repository</span></a></div>
+                                <div class="toc-item" style="margin-left:0"><a href="#graalvm"><strong>10</strong><span>GraalVM support</span></a></div>
                                 
-                                <div class="toc-item" style="margin-left:0"><a href="#appendix"><strong>11</strong><span>Appendices</span></a></div>
+                                <div class="toc-item" style="margin-left:0"><a href="#repository"><strong>11</strong><span>Repository</span></a></div>
+                                
+                                <div class="toc-item" style="margin-left:0"><a href="#appendix"><strong>12</strong><span>Appendices</span></a></div>
                                 
                             </div>
                         </div>
@@ -113,13 +115,15 @@
         
         <div class="toc-item" style="margin-left:0px" id="toc-item-sessions"><a href="#sessions"><strong>8</strong><span>Session State with Redis</span></a></div>
         
-        <div class="toc-item" style="margin-left:0px" id="toc-item-graalvm"><a href="#graalvm"><strong>9</strong><span>GraalVM support</span></a></div>
+        <div class="toc-item" style="margin-left:0px" id="toc-item-devmode"><a href="#devmode"><strong>9</strong><span>Development Mode Reloading</span></a></div>
         
-        <div class="toc-item" style="margin-left:0px" id="toc-item-repository"><a href="#repository"><strong>10</strong><span>Repository</span></a></div>
+        <div class="toc-item" style="margin-left:0px" id="toc-item-graalvm"><a href="#graalvm"><strong>10</strong><span>GraalVM support</span></a></div>
         
-        <div class="toc-item" style="margin-left:0px" id="toc-item-appendix"><a href="#appendix"><strong>11</strong><span>Appendices</span></a></div>
+        <div class="toc-item" style="margin-left:0px" id="toc-item-repository"><a href="#repository"><strong>11</strong><span>Repository</span></a></div>
         
-        <div class="toc-item" style="margin-left:10px" id="toc-item-breaks"><a href="#breaks"><strong>11.1</strong><span>Breaking Changes</span></a></div>
+        <div class="toc-item" style="margin-left:0px" id="toc-item-appendix"><a href="#appendix"><strong>12</strong><span>Appendices</span></a></div>
+        
+        <div class="toc-item" style="margin-left:10px" id="toc-item-breaks"><a href="#breaks"><strong>12.1</strong><span>Breaking Changes</span></a></div>
         
         </div>
     </div>
@@ -129,13 +133,13 @@
         <h1>Micronaut Redis</h1>
         <p></p>
         <p>Integration between Micronaut and Redis</p>
-        <p><strong>Version:</strong> 7.2.1 </p>
+        <p><strong>Version:</strong> 7.3.0-SNAPSHOT </p>
     </div>
     
 <h1 id="introduction"><a class="anchor" href="#introduction"></a>1 Introduction</h1>
 
 <div class='contribute-btn'>
-    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.2.x/src/main/docs/guide/introduction.adoc"'>
+    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.3.x/src/main/docs/guide/introduction.adoc"'>
         <i class='fa fa-pencil-square-o'></i> Improve this doc
     </button>
 </div>
@@ -148,7 +152,7 @@
 <h1 id="releaseHistory"><a class="anchor" href="#releaseHistory"></a>2 Release History</h1>
 
 <div class='contribute-btn'>
-    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.2.x/src/main/docs/guide/releaseHistory.adoc"'>
+    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.3.x/src/main/docs/guide/releaseHistory.adoc"'>
         <i class='fa fa-pencil-square-o'></i> Improve this doc
     </button>
 </div>
@@ -164,7 +168,7 @@
 <h1 id="setup"><a class="anchor" href="#setup"></a>3 Setting up the Redis Lettuce Driver</h1>
 
 <div class='contribute-btn'>
-    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.2.x/src/main/docs/guide/setup.adoc"'>
+    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.3.x/src/main/docs/guide/setup.adoc"'>
         <i class='fa fa-pencil-square-o'></i> Improve this doc
     </button>
 </div>
@@ -853,7 +857,7 @@ class ByteArrayCodecFactory {
 <h1 id="config"><a class="anchor" href="#config"></a>4 Configuring the Redis Lettuce Driver</h1>
 
 <div class='contribute-btn'>
-    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.2.x/src/main/docs/guide/config.adoc"'>
+    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.3.x/src/main/docs/guide/config.adoc"'>
         <i class='fa fa-pencil-square-o'></i> Improve this doc
     </button>
 </div>
@@ -1551,7 +1555,7 @@ enabled = false</code></pre>
 <h1 id="testing"><a class="anchor" href="#testing"></a>5 Redis and Testing</h1>
 
 <div class='contribute-btn'>
-    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.2.x/src/main/docs/guide/testing.adoc"'>
+    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.3.x/src/main/docs/guide/testing.adoc"'>
         <i class='fa fa-pencil-square-o'></i> Improve this doc
     </button>
 </div>
@@ -1634,7 +1638,7 @@ Micronaut Test calls <code>TestPropertyProvider</code> before the application co
 <h1 id="pubsub"><a class="anchor" href="#pubsub"></a>6 Redis Pub/Sub Messaging</h1>
 
 <div class='contribute-btn'>
-    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.2.x/src/main/docs/guide/pubsub.adoc"'>
+    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.3.x/src/main/docs/guide/pubsub.adoc"'>
         <i class='fa fa-pencil-square-o'></i> Improve this doc
     </button>
 </div>
@@ -1983,7 +1987,7 @@ default-body-media-type = "text/plain"</code></pre>
 <h1 id="cache"><a class="anchor" href="#cache"></a>7 Redis for Caching</h1>
 
 <div class='contribute-btn'>
-    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.2.x/src/main/docs/guide/cache.adoc"'>
+    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.3.x/src/main/docs/guide/cache.adoc"'>
         <i class='fa fa-pencil-square-o'></i> Improve this doc
     </button>
 </div>
@@ -2234,6 +2238,61 @@ expiration-after-write-policy = "&lt;class path of class implementing Expiration
 </thead>
 <tbody>
 <tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>redis.caches.*.charset</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">java.nio.charset.Charset</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The charset used to serialize and deserialize values</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>redis.caches.*.expiration-after-write-policy</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.String</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The class path for an implementation of ExpirationAfterWritePolicy</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>redis.caches.*.expire-after-access</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">java.time.Duration</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The {@link Duration}</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>redis.caches.*.expire-after-write</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">java.time.Duration</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The expiry to use after the value is written</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>redis.caches.*.insert-retries</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.Integer</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The number of times a failed cache insert should be retried.</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>redis.caches.*.invalidate-scan-count</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.Long</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Sets the count used for the scan command in <a href="../api/io/micronaut/configuration/lettuce/cache/.html#RedisCache#invalidateAll--">cache.RedisCache#invalidateAll()</a>.
+ See {@link io.lettuce.core.ScanArgs#limit(long)}. Defaults to 100L.</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>redis.caches.*.key-serializer</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.Class</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Sets the {@link ObjectSerializer} to use for serializing keys.</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>redis.caches.*.namespace</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.String</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Sets the namespace to prefix cache keys with.</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>redis.caches.*.read-retries</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.Integer</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The number of times a failed cache read should be retried.</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+<tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>redis.caches.*.server</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.String</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Sets the name of the server to use.</p></td>
@@ -2245,68 +2304,13 @@ expiration-after-write-policy = "&lt;class path of class implementing Expiration
 <td class="tableblock halign-left valign-top"><p class="tableblock">Sets the {@link ObjectSerializer} to use for serializing values.</p></td>
 <td class="tableblock halign-left valign-top"></td>
 </tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>redis.caches.*.key-serializer</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.Class</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Sets the {@link ObjectSerializer} to use for serializing keys.</p></td>
-<td class="tableblock halign-left valign-top"></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>redis.caches.*.expire-after-write</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">java.time.Duration</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">The expiry to use after the value is written</p></td>
-<td class="tableblock halign-left valign-top"></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>redis.caches.*.expire-after-access</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">java.time.Duration</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">The {@link Duration}</p></td>
-<td class="tableblock halign-left valign-top"></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>redis.caches.*.expiration-after-write-policy</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.String</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">The class path for an implementation of ExpirationAfterWritePolicy</p></td>
-<td class="tableblock halign-left valign-top"></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>redis.caches.*.namespace</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.String</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Sets the namespace to prefix cache keys with.</p></td>
-<td class="tableblock halign-left valign-top"></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>redis.caches.*.charset</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">java.nio.charset.Charset</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">The charset used to serialize and deserialize values</p></td>
-<td class="tableblock halign-left valign-top"></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>redis.caches.*.invalidate-scan-count</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.Long</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Sets the count used for the scan command in <a href="../api/io/micronaut/configuration/lettuce/cache/.html#RedisCache#invalidateAll--">cache.RedisCache#invalidateAll()</a>.
- See {@link io.lettuce.core.ScanArgs#limit(long)}. Defaults to 100L.</p></td>
-<td class="tableblock halign-left valign-top"></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>redis.caches.*.read-retries</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.Integer</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">The number of times a failed cache read should be retried.</p></td>
-<td class="tableblock halign-left valign-top"></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>redis.caches.*.insert-retries</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.Integer</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">The number of times a failed cache insert should be retried.</p></td>
-<td class="tableblock halign-left valign-top"></td>
-</tr>
 </tbody>
 </table>
 
 <h1 id="sessions"><a class="anchor" href="#sessions"></a>8 Session State with Redis</h1>
 
 <div class='contribute-btn'>
-    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.2.x/src/main/docs/guide/sessions.adoc"'>
+    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.3.x/src/main/docs/guide/sessions.adoc"'>
         <i class='fa fa-pencil-square-o'></i> Improve this doc
     </button>
 </div>
@@ -2542,10 +2546,64 @@ valueSerializer = "io.micronaut.jackson.serialize.JacksonObjectSerializer"</code
 </div>
 </div>
 
-<h1 id="graalvm"><a class="anchor" href="#graalvm"></a>9 GraalVM support</h1>
+<h1 id="devmode"><a class="anchor" href="#devmode"></a>9 Development Mode Reloading</h1>
 
 <div class='contribute-btn'>
-    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.2.x/src/main/docs/guide/graalvm.adoc"'>
+    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.3.x/src/main/docs/guide/devmode.adoc"'>
+        <i class='fa fa-pencil-square-o'></i> Improve this doc
+    </button>
+</div>
+
+
+<div class="paragraph">
+<p>In development mode, when the application restarts after a change, the Redis clients are kept for the next generation, along with their <code>ClientResources</code> (event loops, computation threads and timer) and their connections. The beans kept are:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>The <code>RedisClient</code> or <code>RedisClusterClient</code> beans, including the clients of named servers (<code>redis.servers.*</code>).</p>
+</li>
+<li>
+<p>The <code>StatefulRedisConnection</code> beans (or their cluster equivalents), including those of named servers.</p>
+</li>
+<li>
+<p>The connections the modules open for themselves: the connection of each Redis cache, of the session store, of the Pub/Sub publisher and of the Pub/Sub listeners.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>A change of configuration under <code>redis</code> releases them: the next generation creates them again from the new configuration, and the clients shut down the resources they were built on.</p>
+</div>
+<div class="paragraph">
+<p>The <code>StatefulRedisPubSubConnection</code> beans (or their cluster equivalents) are not kept: the listeners and subscriptions the application adds to them belong to the generation that added them, so each generation opens its own Pub/Sub connections on the client that was kept and closes them as it stops. Each message is received once, by the running generation. The Pub/Sub listeners of the module itself (<code>@RedisListener</code> beans) are removed and their channels unsubscribed as a generation stops, and the next generation subscribes again on the same module connection. Listeners added in any other way to a connection that is kept, such as for push messages, are not removed: a bean that adds them should remove them as it is destroyed.</p>
+</div>
+<div class="paragraph">
+<p>A bean is not kept when its connection, or what the connection was built from, belongs to the application, and is created again on each restart instead. This applies to:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>A connection created with a <code>RedisCodec</code> of the application, including the typed connections registered for an unqualified codec.</p>
+</li>
+<li>
+<p>A client built on <code>ClientResources</code>, or with a <code>ClientResourcesMutator</code>, of the application.</p>
+</li>
+<li>
+<p>A client whose URI carries a <code>RedisCredentialsProvider</code> of the application, set on the configuration: the client would keep asking the stopped application for credentials.</p>
+</li>
+<li>
+<p>A client built while Micrometer is present: its command latency recorder records into the <code>MeterRegistry</code> of the generation that created it.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>The Redis caches are created again in each generation, from its serializers, on the connection that was kept. In place of a restart, a change of a serializer or an expiration policy recreates them, and a change of a <code>@RedisListener</code> bean re-registers the listeners on the same connection.</p>
+</div>
+
+<h1 id="graalvm"><a class="anchor" href="#graalvm"></a>10 GraalVM support</h1>
+
+<div class='contribute-btn'>
+    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.3.x/src/main/docs/guide/graalvm.adoc"'>
         <i class='fa fa-pencil-square-o'></i> Improve this doc
     </button>
 </div>
@@ -2572,10 +2630,10 @@ information.
 </table>
 </div>
 
-<h1 id="repository"><a class="anchor" href="#repository"></a>10 Repository</h1>
+<h1 id="repository"><a class="anchor" href="#repository"></a>11 Repository</h1>
 
 <div class='contribute-btn'>
-    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.2.x/src/main/docs/guide/repository.adoc"'>
+    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.3.x/src/main/docs/guide/repository.adoc"'>
         <i class='fa fa-pencil-square-o'></i> Improve this doc
     </button>
 </div>
@@ -2588,10 +2646,10 @@ information.
 <p><a href="https://github.com/micronaut-projects/micronaut-redis">https://github.com/micronaut-projects/micronaut-redis</a></p>
 </div>
 
-<h1 id="appendix"><a class="anchor" href="#appendix"></a>11 Appendices</h1>
+<h1 id="appendix"><a class="anchor" href="#appendix"></a>12 Appendices</h1>
 
 <div class='contribute-btn'>
-    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.2.x/src/main/docs/guide/appendix.adoc"'>
+    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.3.x/src/main/docs/guide/appendix.adoc"'>
         <i class='fa fa-pencil-square-o'></i> Improve this doc
     </button>
 </div>
@@ -2599,10 +2657,10 @@ information.
 
 
 
-<h2 id="breaks"><a class="anchor" href="#breaks"></a>11.1 Breaking Changes</h2>
+<h2 id="breaks"><a class="anchor" href="#breaks"></a>12.1 Breaking Changes</h2>
 
 <div class='contribute-btn'>
-    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.2.x/src/main/docs/guide/appendix/breaks.adoc"'>
+    <button type='button' class='btn btn-default' onclick='window.location.href="https://github.com/micronaut-projects/micronaut-redis/edit/7.3.x/src/main/docs/guide/appendix/breaks.adoc"'>
         <i class='fa fa-pencil-square-o'></i> Improve this doc
     </button>
 </div>
@@ -2612,7 +2670,7 @@ information.
 <p>This section documents breaking changes between versions</p>
 </div>
 <div class="sect1">
-<h2 id="_7_2_1">7.2.1</h2>
+<h2 id="_7_3_0">7.3.0</h2>
 <div class="sectionbody">
 <div class="ulist">
 <ul>

@@ -18,6 +18,7 @@ package io.micronaut.configuration.lettuce;
 import io.lettuce.core.AbstractRedisClient;
 import io.lettuce.core.api.StatefulConnection;
 import io.lettuce.core.codec.RedisCodec;
+import io.lettuce.core.resource.ClientResources;
 import io.micronaut.context.BeanContext;
 import io.micronaut.context.BeanRegistration;
 import io.micronaut.context.Qualifier;
@@ -66,10 +67,11 @@ import java.util.stream.Stream;
  * together with its listeners and subscriptions.</p>
  *
  * <p>What a kept bean received is checked by the context, but a bean that was not there when it was created is not:
- * a kept client would go on without a {@link ClientResourcesMutator} the next generation adds, and a kept connection
- * on the default codec without the {@link RedisCodec} of its name the next generation adds. As a
- * {@link BeanRetentionPolicy}, this bean refuses to keep the clients when the classes of the restart add or change the
- * definition of a mutator bean, and the connections when they add or change that of a codec bean: the next
+ * a kept client would go on without the {@link ClientResources}, of its name or primary, or a
+ * {@link ClientResourcesMutator} the next generation adds, and a kept connection on the default codec without the
+ * {@link RedisCodec} of its name the next generation adds. As a {@link BeanRetentionPolicy}, this bean refuses to keep
+ * the clients when the classes of the restart add or change the definition of a resources or mutator bean, and the
+ * connections when they add or change that of a codec bean: the next
  * generation creates them again from what it defines.</p>
  *
  * <p><b>In place.</b></p>
@@ -127,9 +129,10 @@ final class DevelopmentRedisReloader implements BeanCreatedEventListener<RedisMo
     private final @Nullable Class<?> exceptionHandlerType;
     private final Qualifier<Object> listeners = new ListenerQualifier();
     /**
-     * Whether the classes of the restart in progress add or change a resources mutator, which a kept client would miss.
+     * Whether the classes of the restart in progress add or change client resources or a resources mutator, which a kept
+     * client would miss.
      */
-    private volatile boolean mutatorsChanged;
+    private volatile boolean resourcesChanged;
     /**
      * Whether the classes of the restart in progress add or change a codec, which a kept connection would miss.
      */
@@ -163,8 +166,8 @@ final class DevelopmentRedisReloader implements BeanCreatedEventListener<RedisMo
     }
 
     /**
-     * Refuses to keep the clients when the restart adds or changes a resources mutator, and the connections when it adds
-     * or changes a codec: what they were built from does not tell the context that they would miss it.
+     * Refuses to keep the clients when the restart adds or changes client resources or a resources mutator, and the
+     * connections when it adds or changes a codec: what they were built from does not tell the context that they would miss it.
      *
      * @param registration The bean's registration
      * @return {@link Decision#REFUSE} for a client or connection the restart would leave without what it adds,
@@ -172,12 +175,12 @@ final class DevelopmentRedisReloader implements BeanCreatedEventListener<RedisMo
      */
     @Override
     public Decision decide(BeanRegistration<?> registration) {
-        if (!mutatorsChanged && !codecsChanged) {
+        if (!resourcesChanged && !codecsChanged) {
             return Decision.ABSTAIN;
         }
         Object bean = registration.bean();
-        if (mutatorsChanged && bean instanceof AbstractRedisClient) {
-            LOG.debug("The Redis client [{}] is not retained across the restart: it changes the resources mutators", bean);
+        if (resourcesChanged && bean instanceof AbstractRedisClient) {
+            LOG.debug("The Redis client [{}] is not retained across the restart: it changes the client resources or their mutators", bean);
             return Decision.REFUSE;
         }
         if (codecsChanged && bean instanceof StatefulConnection<?, ?>) {
@@ -206,7 +209,7 @@ final class DevelopmentRedisReloader implements BeanCreatedEventListener<RedisMo
         if (change.strategy() == ReloadStrategy.RESTART) {
             // published to the context that stops before it decides what it keeps. The next generation creates its own
             // caches and subscribes again, on the connections that are kept
-            mutatorsChanged = definesAny(change, ClientResourcesMutator.class);
+            resourcesChanged = definesAny(change, ClientResources.class) || definesAny(change, ClientResourcesMutator.class);
             codecsChanged = definesAny(change, RedisCodec.class);
             return;
         }

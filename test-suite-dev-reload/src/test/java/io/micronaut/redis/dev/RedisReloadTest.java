@@ -202,6 +202,30 @@ class RedisReloadTest {
         }
         """;
 
+    /**
+     * Client resources of the application, with the qualifier the test gives them. The resources a client is built on
+     * share their event bus, so that it shows whether the client was built on them.
+     */
+    private static final String RESOURCES = """
+        package example;
+
+        import io.lettuce.core.resource.ClientResources;
+        import io.lettuce.core.resource.DefaultClientResources;
+        import io.micronaut.context.annotation.Bean;
+        import io.micronaut.context.annotation.Factory;
+        import jakarta.inject.Singleton;
+
+        @Factory
+        public class ResourcesFactory {
+            @Bean(preDestroy = "shutdown")
+            @Singleton
+            %s
+            ClientResources clientResources() {
+                return DefaultClientResources.create();
+            }
+        }
+        """;
+
     private static final String SERIALIZER_PREFIX = "example.serializer.prefix";
 
     /**
@@ -619,6 +643,52 @@ class RedisReloadTest {
 
             ReloadTck.assertRetiredGenerationsCollected(harness);
         }
+    }
+
+    @Test
+    void primaryClientResourcesTheRestartAddsReleaseTheClientWhichIsBuiltOnThem() throws Exception {
+        clientResourcesAdded("@io.micronaut.context.annotation.Primary", null);
+    }
+
+    @Test
+    void namedClientResourcesTheRestartAddsReleaseTheClientOfTheirNameWhichIsBuiltOnThem() throws Exception {
+        clientResourcesAdded("@jakarta.inject.Named(\"other\")", "other");
+    }
+
+    /**
+     * Nothing the client received changes: client resources it would be built on are added.
+     *
+     * @param qualifier The qualifier of the added resources
+     * @param name The name of the client built on them, null for the default client
+     */
+    private void clientResourcesAdded(String qualifier, String name) throws Exception {
+        try (ReloadHarness harness = ReloadHarness.inDirectory(project)) {
+            properties(harness);
+            harness.source("example.Listener", LISTENER.formatted(CHANNEL, "first"));
+            harness.start();
+            RedisClient client = client(harness.context(), name);
+
+            harness.source("example.ResourcesFactory", RESOURCES.formatted(qualifier));
+            harness.reload();
+            assertEquals(2, harness.generation());
+
+            ApplicationContext second = harness.context();
+            RedisClient secondClient = client(second, name);
+            ClientResources added = name == null ? second.getBean(ClientResources.class)
+                : second.getBean(ClientResources.class, Qualifiers.byName(name));
+            assertNotSame(client, secondClient);
+            assertSame(added.eventBus(), secondClient.getResources().eventBus(), "the client is built on the added resources");
+            client = null;
+            secondClient = null;
+            added = null;
+            second = null;
+
+            ReloadTck.assertRetiredGenerationsCollected(harness);
+        }
+    }
+
+    private static RedisClient client(ApplicationContext context, String name) {
+        return name == null ? context.getBean(RedisClient.class) : context.getBean(RedisClient.class, Qualifiers.byName(name));
     }
 
     @SuppressWarnings("unchecked")

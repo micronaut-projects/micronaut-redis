@@ -22,7 +22,8 @@ public class RedisTestConfigurer implements ApplicationContextConfigurer {
         String uri = Redis.getContainer().getRedisURI();
         builder.properties(Map.of(
             "redis.uri", uri,
-            "redis.servers.foo.uri", uri,
+            // another database than the default connection uses, so that a test can tell the two apart
+            "redis.servers.foo.uri", uri + "/1",
             "redis.servers.bar.uri", uri
         ));
     }

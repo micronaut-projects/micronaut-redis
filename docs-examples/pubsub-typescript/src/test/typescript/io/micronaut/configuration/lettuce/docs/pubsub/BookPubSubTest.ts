@@ -42,9 +42,11 @@ export class BookPubSubTest {
     }
 
     @Test
-    testAuditListenerIsSubscribed(): void {
-        // the returned subscriber count proves that the failing audit listener is subscribed
-        Assertions.assertTrue(this.publisher.publish("books.audit", new BookCreated("Dune", "Frank Herbert")) >= 1);
+    async testFailureOfTheAuditListenerIsHandled(): Promise<void> {
+        this.publisher.publish("books.audit", new BookCreated("Dune", "Frank Herbert"));
+
+        const failures = await this.received(1, () => this.recorder.failedChannels());
+        Assertions.assertEquals("books.audit", failures.join());
     }
 
     private async received(count: number, messages: () => string[]): Promise<string[]> {

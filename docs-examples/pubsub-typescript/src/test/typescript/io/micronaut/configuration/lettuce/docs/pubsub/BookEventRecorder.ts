@@ -13,6 +13,7 @@ import { BookCreated } from "./BookCreated";
 export class BookEventRecorder {
     private readonly created: string[] = [];
     private readonly plain: string[] = [];
+    private readonly failures: string[] = [];
 
     @MessageChannel("books.created")
     createdEvent(@MessageBody event: BookCreated, @MessageChannel channel: string): void {
@@ -25,11 +26,19 @@ export class BookEventRecorder {
         this.plain.push(body);
     }
 
+    failed(channel: string): void {
+        this.failures.push(channel);
+    }
+
     createdMessages(): string[] {
         return this.created;
     }
 
     plainMessages(): string[] {
         return this.plain;
+    }
+
+    failedChannels(): string[] {
+        return this.failures;
     }
 }

@@ -1,5 +1,6 @@
 package io.micronaut.configuration.lettuce.docs.pubsub
 
+import io.micronaut.json.JsonMapper
 import io.micronaut.redis.testcontainers.Redis
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest
 import io.micronaut.test.support.TestPropertyProvider
@@ -23,6 +24,9 @@ class BookPubSubTest extends TestPropertyProvider:
   var bookClient: BookClient = uninitialized
 
   @Inject
+  var jsonMapper: JsonMapper = uninitialized
+
+  @Inject
   var recorder: BookEventRecorder = uninitialized
 
   override def getProperties: util.Map[String, String] = Redis.getProperties
@@ -34,10 +38,10 @@ class BookPubSubTest extends TestPropertyProvider:
 
     assertEquals(
       Set(
-        """{"title":"Dune","author":"Frank Herbert"}""",
-        """{"title":"Neuromancer","author":"William Gibson"}"""
+        util.Map.of("title", "Dune", "author", "Frank Herbert"),
+        util.Map.of("title", "Neuromancer", "author", "William Gibson")
       ),
-      Set.fill(2)(recorder.created.poll(10, TimeUnit.SECONDS))
+      Set.fill(2)(jsonMapper.readValue(recorder.created.poll(10, TimeUnit.SECONDS), classOf[util.Map[?, ?]]))
     )
 
   @Test

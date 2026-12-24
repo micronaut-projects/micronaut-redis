@@ -25,7 +25,8 @@ class NamedConnectionTest extends AbstractRedisTest:
 
   override def getProperties: util.Map[String, String] =
     val properties = super.getProperties.asScala.toMap
-    (properties + ("redis.servers.foo.uri" -> properties("redis.uri"))).asJava
+    // Another logical database than the one of the default connection
+    (properties + ("redis.servers.foo.uri" -> s"${properties("redis.uri")}/1")).asJava
 
   @Test
   def testNamedConnection(): Unit =

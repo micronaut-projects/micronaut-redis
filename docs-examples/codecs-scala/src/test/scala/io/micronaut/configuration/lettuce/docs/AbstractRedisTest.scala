@@ -17,9 +17,7 @@ object AbstractRedisTest:
     .withExposedPorts(RedisPort)
     .waitingFor(Wait.forLogMessage(".*Ready to accept connections.*\\n", 1))
 
-// end::container[]
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-// tag::container[]
 abstract class AbstractRedisTest extends TestPropertyProvider:
   import AbstractRedisTest.*
 

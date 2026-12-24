@@ -9,6 +9,8 @@ micronaut-logging = "2.0.0"
 micronaut-session = "5.2.0"
 micronaut-gradle-plugin = "5.1.0"
 testcontainers-redis = "1.6.4"
+micronaut-scala = "1.0.0-M3"
+scala = "3.9.0"
 
 [libraries]
 micronaut-core = { module = 'io.micronaut:micronaut-core-bom', version.ref = 'micronaut' }
@@ -23,3 +25,7 @@ gradle-micronaut = { module = "io.micronaut.gradle:micronaut-gradle-plugin", ver
 
 testcontainers = { module = "org.testcontainers:testcontainers" }
 testcontainers-redis = { module = "com.redis.testcontainers:testcontainers-redis", version.ref = "testcontainers-redis" }
+
+micronaut-inject-scala = { module = "io.micronaut.scala:micronaut-inject-scala_3.9.0", version.ref = "micronaut-scala" }
+micronaut-runtime-scala = { module = "io.micronaut.scala:micronaut-runtime-scala", version.ref = "micronaut-scala" }
+scala3-library = { module = "org.scala-lang:scala3-library_3", version.ref = "scala" }

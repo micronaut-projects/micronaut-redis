@@ -10,11 +10,6 @@ To consume messages, annotate a bean with ann:configuration.lettuce.pubsub.annot
 
 snippet::io.micronaut.configuration.lettuce.docs.pubsub.BookCreatedListener[tags="listener", project-base="docs-examples/pubsub"]
 
-[.multi-language-text.lang-scala]
---
-NOTE: Micronaut Scala 1.0.0-M3 cannot compile a class annotated with `@RedisListener`, so the listener examples have no Scala version yet. Publishers and `@RedisPubSubClient` work.
---
-
 Listener bodies are decoded through Micronaut HTTP `MessageBodyReader` implementations. JSON is used by default, so richer message payloads work out of the box as long as a matching body reader is available.
 
 To consume a different format for a particular channel, add ann:http.annotation.Consumes[]:

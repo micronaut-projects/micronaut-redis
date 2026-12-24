@@ -9,7 +9,7 @@ micronaut-logging = "2.0.0"
 micronaut-session = "5.2.0"
 micronaut-gradle-plugin = "5.1.0"
 testcontainers-redis = "1.6.4"
-micronaut-scala = "1.0.0-M3"
+micronaut-scala = "1.0.0-M4"
 scala = "3.9.0"
 
 [libraries]

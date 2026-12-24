@@ -1,11 +1,12 @@
 package io.micronaut.configuration.lettuce.docs.pubsub
 
-import io.micronaut.json.JsonMapper
+import io.micronaut.configuration.lettuce.pubsub.RedisPubSubPublisher
 import io.micronaut.redis.testcontainers.Redis
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest
 import io.micronaut.test.support.TestPropertyProvider
 import jakarta.inject.Inject
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 
@@ -18,13 +19,13 @@ import scala.compiletime.uninitialized
 class BookPubSubTest extends TestPropertyProvider:
 
   @Inject
+  var publisher: RedisPubSubPublisher = uninitialized
+
+  @Inject
   var bookPublisher: BookPublisher = uninitialized
 
   @Inject
   var bookClient: BookClient = uninitialized
-
-  @Inject
-  var jsonMapper: JsonMapper = uninitialized
 
   @Inject
   var recorder: BookEventRecorder = uninitialized
@@ -37,15 +38,17 @@ class BookPubSubTest extends TestPropertyProvider:
     bookClient.publish(BookCreated("Neuromancer", "William Gibson"))
 
     assertEquals(
-      Set(
-        util.Map.of("title", "Dune", "author", "Frank Herbert"),
-        util.Map.of("title", "Neuromancer", "author", "William Gibson")
-      ),
-      Set.fill(2)(jsonMapper.readValue(recorder.created.poll(10, TimeUnit.SECONDS), classOf[util.Map[?, ?]]))
+      Set("books.created:Dune:Frank Herbert", "books.created:Neuromancer:William Gibson"),
+      Set.fill(2)(recorder.createdEvents.poll(10, TimeUnit.SECONDS))
     )
 
   @Test
   def testClientPublishesPlainText(): Unit =
     bookClient.publishPlain("Foundation")
 
-    assertEquals("Foundation", recorder.plain.poll(10, TimeUnit.SECONDS))
+    assertEquals("Foundation", recorder.plainEvents.poll(10, TimeUnit.SECONDS))
+
+  @Test
+  def testAuditListenerIsSubscribed(): Unit =
+    // the returned subscriber count proves that the failing audit listener is subscribed
+    assertTrue(publisher.publish("books.audit", BookCreated("Dune", "Frank Herbert")) >= 1)

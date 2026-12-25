@@ -46,7 +46,7 @@ class SharedClientResourcesSpec extends Specification {
         !connection.isOpen()
 
         cleanup:
-        context.stop()
+        stop(context)
     }
 
     void "in development mode a client that shuts down leaves what it shares with the other clients running"() {
@@ -71,16 +71,17 @@ class SharedClientResourcesSpec extends Specification {
         connection.sync().ping() == 'PONG'
 
         when:
-        context.stop()
+        boolean stopped = stop(context)
 
         then: 'the resources shut down with their bean'
+        stopped
         shared.eventExecutorGroup().isShuttingDown()
 
         and: 'but for the recorder, which the application gave them'
         factory.recorderShutdowns.get() == 0
 
         cleanup:
-        connection?.closeAsync()
+        stop(context)
         shared?.shutdown()
     }
 
@@ -101,20 +102,36 @@ class SharedClientResourcesSpec extends Specification {
         isRunning(shared, factory)
 
         when:
-        context.stop()
+        boolean stopped = stop(context)
 
         then:
+        stopped
         shared.eventExecutorGroup().isShuttingDown()
 
         and: 'but for the recorder, which the application gave them'
         factory.recorderShutdowns.get() == 0
 
         cleanup:
+        stop(context)
         shared?.shutdown()
     }
 
     private static ApplicationContext start(Map<String, Object> properties) {
         ApplicationContext.run(properties + ['spec.name': 'SharedClientResourcesSpec', (DevelopmentMode.PROPERTY): true])
+    }
+
+    /**
+     * Stops the context, if it still runs, but does not wait forever for a client that never shuts down.
+     *
+     * @return Whether the context stopped in time
+     */
+    private static boolean stop(ApplicationContext context) {
+        if (context == null || !context.isRunning()) {
+            return true
+        }
+        Thread thread = Thread.startDaemon('stop-context') { context.stop() }
+        thread.join(TimeUnit.SECONDS.toMillis(10))
+        return !thread.alive
     }
 
     private static void isRunning(ClientResources resources, SharedResourcesFactory factory) {

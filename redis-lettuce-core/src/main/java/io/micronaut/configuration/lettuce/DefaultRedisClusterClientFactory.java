@@ -35,7 +35,6 @@ import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
 import java.util.List;
-import java.util.Optional;
 
 /**
  * Allows connecting to a Redis cluster via the {@code "redis.uris"} setting.
@@ -87,9 +86,7 @@ public class DefaultRedisClusterClientFactory<K, V> {
         if (CollectionUtils.isEmpty(uris)) {
             throw new ConfigurationException("Redis URIs must be specified");
         }
-        final ClientResources.Builder builder = Optional.ofNullable(defaultClientResources)
-            .map(ClientResources::mutate)
-            .orElseGet(ClientResources::builder);
+        final ClientResources.Builder builder = AbstractRedisClientFactory.clientResourcesBuilder(defaultClientResources);
         if (mutators != null) {
             mutators.forEach(m -> m.mutate(builder, config));
         }

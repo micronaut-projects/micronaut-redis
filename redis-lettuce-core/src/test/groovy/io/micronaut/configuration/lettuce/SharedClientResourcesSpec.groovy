@@ -19,6 +19,7 @@ import spock.lang.Timeout
 
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Proxy
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -71,10 +72,9 @@ class SharedClientResourcesSpec extends Specification {
         connection.sync().ping() == 'PONG'
 
         when:
-        boolean stopped = stop(context)
+        stop(context)
 
         then: 'the resources shut down with their bean'
-        stopped
         shared.eventExecutorGroup().isShuttingDown()
 
         and: 'but for the recorder, which the application gave them'
@@ -102,10 +102,9 @@ class SharedClientResourcesSpec extends Specification {
         isRunning(shared, factory)
 
         when:
-        boolean stopped = stop(context)
+        stop(context)
 
         then:
-        stopped
         shared.eventExecutorGroup().isShuttingDown()
 
         and: 'but for the recorder, which the application gave them'
@@ -121,17 +120,16 @@ class SharedClientResourcesSpec extends Specification {
     }
 
     /**
-     * Stops the context, if it still runs, but does not wait forever for a client that never shuts down.
-     *
-     * @return Whether the context stopped in time
+     * Stops the context, if it still runs, but does not wait forever for a client that never shuts down. A failure to
+     * stop, or to stop in time, is thrown.
      */
-    private static boolean stop(ApplicationContext context) {
+    private static void stop(ApplicationContext context) {
         if (context == null || !context.isRunning()) {
-            return true
+            return
         }
-        Thread thread = Thread.startDaemon('stop-context') { context.stop() }
-        thread.join(TimeUnit.SECONDS.toMillis(10))
-        return !thread.alive
+        FutureTask<Void> stopping = new FutureTask<>({ context.stop() }, null)
+        Thread.startDaemon('stop-context') { stopping.run() }
+        stopping.get(10, TimeUnit.SECONDS)
     }
 
     private static void isRunning(ClientResources resources, SharedResourcesFactory factory) {

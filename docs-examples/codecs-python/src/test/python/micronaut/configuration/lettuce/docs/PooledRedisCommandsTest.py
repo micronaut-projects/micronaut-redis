@@ -52,4 +52,4 @@ class PooledRedisCommandsTest:
         assert len(pool.released) == 0
 
         pool.acquired.complete(self.connection)
-        assert len(pool.released) == 1
+        assert pool.released == [self.connection]

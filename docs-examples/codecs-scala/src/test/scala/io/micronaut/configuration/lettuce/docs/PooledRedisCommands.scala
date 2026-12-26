@@ -18,7 +18,14 @@ class PooledRedisCommands:
   var pool: AsyncPool[StatefulRedisConnection[String, String]] = uninitialized
 
   def commands(): Unit =
-    val connection = pool.acquire().get(5, TimeUnit.SECONDS)
+    val acquired = pool.acquire()
+    val connection =
+      try acquired.get(5, TimeUnit.SECONDS)
+      catch
+        case e: Exception =>
+          // The pool may still provide the connection later, so give it back then
+          acquired.thenAccept(late => pool.release(late))
+          throw e
     try connection.sync().set("first", "one")
     finally pool.release(connection).get(5, TimeUnit.SECONDS)
   // end::pool[]

@@ -6,6 +6,7 @@ import io.micronaut.test.extensions.junit5.annotation.MicronautTest
 import io.micronaut.test.support.TestPropertyProvider
 import jakarta.inject.Inject
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -30,6 +31,9 @@ class BookPubSubTest extends TestPropertyProvider:
   @Inject
   var recorder: BookEventRecorder = uninitialized
 
+  @Inject
+  var auditHandler: RecordingBookAuditExceptionHandler = uninitialized
+
   override def getProperties: util.Map[String, String] = Redis.getProperties
 
   @Test
@@ -49,6 +53,13 @@ class BookPubSubTest extends TestPropertyProvider:
     assertEquals("Foundation", recorder.plainEvents.poll(10, TimeUnit.SECONDS))
 
   @Test
-  def testAuditListenerIsSubscribed(): Unit =
-    // the returned subscriber count proves that the failing audit listener is subscribed
+  def testFailureOfTheAuditListenerReachesItsHandler(): Unit =
     assertTrue(publisher.publish("books.audit", BookCreated("Dune", "Frank Herbert")) >= 1)
+
+    val failure = auditHandler.failures.poll(10, TimeUnit.SECONDS)
+    assertNotNull(failure)
+    assertEquals("books.audit", failure.getMessageChannel.toString)
+    assertEquals("Could not audit Dune", rootCause(failure).getMessage)
+
+  private def rootCause(error: Throwable): Throwable =
+    if error.getCause == null then error else rootCause(error.getCause)

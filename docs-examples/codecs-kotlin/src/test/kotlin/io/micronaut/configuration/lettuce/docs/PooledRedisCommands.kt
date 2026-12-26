@@ -16,7 +16,14 @@ class PooledRedisCommands {
     lateinit var pool: AsyncPool<StatefulRedisConnection<String, String>>
 
     fun commands() {
-        val connection = pool.acquire().get(5, TimeUnit.SECONDS)
+        val acquired = pool.acquire()
+        val connection = try {
+            acquired.get(5, TimeUnit.SECONDS)
+        } catch (e: Exception) {
+            // The pool may still provide the connection later, so give it back then
+            acquired.thenAccept { late -> pool.release(late) }
+            throw e
+        }
         try {
             connection.sync().set("first", "one")
         } finally {

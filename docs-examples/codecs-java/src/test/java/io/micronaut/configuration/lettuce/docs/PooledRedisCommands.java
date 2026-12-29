@@ -6,6 +6,7 @@ import io.micronaut.context.annotation.Requires;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 @Requires(property = "redis.pool.enabled", value = "true")
@@ -16,7 +17,15 @@ public final class PooledRedisCommands {
     @Inject AsyncPool<StatefulRedisConnection<String, String>> pool;
 
     void commands() throws Exception {
-        StatefulRedisConnection<String, String> connection = pool.acquire().get(5, TimeUnit.SECONDS);
+        CompletableFuture<StatefulRedisConnection<String, String>> acquired = pool.acquire();
+        StatefulRedisConnection<String, String> connection;
+        try {
+            connection = acquired.get(5, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            // The pool may still provide the connection later, so give it back then
+            acquired.thenAccept(pool::release);
+            throw e;
+        }
         try {
             connection.sync().set("first", "one");
         } finally {

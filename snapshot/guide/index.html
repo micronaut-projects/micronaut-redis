@@ -623,7 +623,15 @@ min-idle = 4</code></pre>
 <pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">    @Inject AsyncPool&lt;StatefulRedisConnection&lt;String, String&gt;&gt; pool;
 
     void commands() throws Exception {
-        StatefulRedisConnection&lt;String, String&gt; connection = pool.acquire().get(5, TimeUnit.SECONDS);
+        CompletableFuture&lt;StatefulRedisConnection&lt;String, String&gt;&gt; acquired = pool.acquire();
+        StatefulRedisConnection&lt;String, String&gt; connection;
+        try {
+            connection = acquired.get(5, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            // The pool may still provide the connection later, so give it back then
+            acquired.thenAccept(pool::release);
+            throw e;
+        }
         try {
             connection.sync().set("first", "one");
         } finally {
@@ -637,7 +645,13 @@ min-idle = 4</code></pre>
 <pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">    pool: Annotated[AsyncPool[StatefulRedisConnection[str, str]], Inject]
 
     def commands(self) -&gt; None:
-        connection = self.pool.acquire().get(5, TimeUnit.SECONDS)
+        acquired = self.pool.acquire()
+        try:
+            connection = acquired.get(5, TimeUnit.SECONDS)
+        except JavaException:
+            # The pool may still provide the connection later, so give it back then
+            acquired.thenAccept(lambda late: self.pool.release(late))
+            raise
         try:
             connection.sync().set("first", "one")
         finally:
@@ -650,7 +664,14 @@ min-idle = 4</code></pre>
     lateinit var pool: AsyncPool&lt;StatefulRedisConnection&lt;String, String&gt;&gt;
 
     fun commands() {
-        val connection = pool.acquire().get(5, TimeUnit.SECONDS)
+        val acquired = pool.acquire()
+        val connection = try {
+            acquired.get(5, TimeUnit.SECONDS)
+        } catch (e: Exception) {
+            // The pool may still provide the connection later, so give it back then
+            acquired.thenAccept { late -&gt; pool.release(late) }
+            throw e
+        }
         try {
             connection.sync().set("first", "one")
         } finally {
@@ -664,7 +685,15 @@ min-idle = 4</code></pre>
 <pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">    @Inject AsyncPool&lt;StatefulRedisConnection&lt;String, String&gt;&gt; pool
 
     void commands() {
-        StatefulRedisConnection&lt;String, String&gt; connection = pool.acquire().get(5, TimeUnit.SECONDS)
+        CompletableFuture&lt;StatefulRedisConnection&lt;String, String&gt;&gt; acquired = pool.acquire()
+        StatefulRedisConnection&lt;String, String&gt; connection
+        try {
+            connection = acquired.get(5, TimeUnit.SECONDS)
+        } catch (Exception e) {
+            // The pool may still provide the connection later, so give it back then
+            acquired.thenAccept { late -&gt; pool.release(late) }
+            throw e
+        }
         try {
             connection.sync().set("first", "one")
         } finally {

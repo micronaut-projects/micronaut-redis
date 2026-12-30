@@ -702,6 +702,24 @@ min-idle = 4</code></pre>
     }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">  @Inject
+  var pool: AsyncPool[StatefulRedisConnection[String, String]] = uninitialized
+
+  def commands(): Unit =
+    val acquired = pool.acquire()
+    val connection =
+      try acquired.get(5, TimeUnit.SECONDS)
+      catch
+        case e: Exception =&gt;
+          // The pool may still provide the connection later, so give it back then
+          acquired.thenAccept(late =&gt; pool.release(late))
+          throw e
+    try connection.sync().set("first", "one")
+    finally pool.release(connection).get(5, TimeUnit.SECONDS)</code></pre>
+</div>
+</div>
 <div class="paragraph">
 <p>If you configure Redis as a cluster with <code>redis.uris</code>, Micronaut instead exposes <code>io.lettuce.core.support.AsyncPool&lt;io.lettuce.core.cluster.api.StatefulRedisClusterConnection&lt;K, V&gt;&gt;</code> so you can borrow pooled cluster connections for the same pattern.</p>
 </div>
@@ -783,6 +801,18 @@ min-idle = 4</code></pre>
     }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="title">Using StatefulRedisConnection</div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">  @Inject
+  var connection: StatefulRedisConnection[String, String] = uninitialized
+
+  def commands(): Unit =
+    val commands = connection.sync()
+    commands.set("foo", "bar")
+    commands.get("foo")</code></pre>
+</div>
+</div>
 <div class="admonitionblock note">
 <table>
 <tr>
@@ -851,6 +881,16 @@ class ByteArrayCodecFactory {
 }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="title">Configuring a custom RedisCodec</div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">@Factory
+class ByteArrayCodecFactory:
+
+  @Singleton
+  def redisCodec(): RedisCodec[Array[Byte], Array[Byte]] = ByteArrayCodec.INSTANCE</code></pre>
+</div>
+</div>
 <div class="paragraph">
 <p>A <code>RedisCodec</code> bean that is neither <code>@Primary</code> nor <code>@Named</code> does not replace the default <code>StringCodec</code>. Instead, <code>StatefulRedisConnection</code> and <code>StatefulRedisPubSubConnection</code> beans (or their cluster equivalents when <code>redis.uris</code> is configured) are registered for the codec&#8217;s key and value types, and can be injected by those type arguments:</p>
 </div>
@@ -879,6 +919,13 @@ class ByteArrayCodecFactory {
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">    @Inject
     StatefulRedisConnection&lt;byte[], byte[]&gt; connection</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="title">Injecting a connection for a custom RedisCodec</div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">  @Inject
+  var connection: StatefulRedisConnection[Array[Byte], Array[Byte]] = uninitialized</code></pre>
 </div>
 </div>
 </div>
@@ -1182,6 +1229,14 @@ uri = "redis://bar"</code></pre>
 <pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">    @Inject @Named("foo") StatefulRedisConnection&lt;String, String&gt; connection</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="title">Using StatefulRedisConnection</div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">  @Inject
+  @Named("foo")
+  var connection: StatefulRedisConnection[String, String] = uninitialized</code></pre>
+</div>
+</div>
 <div class="paragraph">
 <p>The above example will inject the connection named <code>foo</code>.</p>
 </div>
@@ -1399,6 +1454,22 @@ class NamedCodecFactory {
         StringCodec.ASCII
     }
 }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="title">Supply different codecs for named connections</div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">@Factory
+class NamedCodecFactory:
+
+
+  @Singleton
+  @Named("foo")
+  def fooCodec(): RedisCodec[Array[Byte], Array[Byte]] = ByteArrayCodec.INSTANCE
+
+  @Singleton
+  @Named("bar")
+  def barCodec(): RedisCodec[String, String] = StringCodec.ASCII</code></pre>
 </div>
 </div>
 </div>
@@ -1648,6 +1719,25 @@ enabled = false</code></pre>
     }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">class RedisContainer extends GenericContainer[RedisContainer](DockerImageName.parse("redis:6.2.6"))
+
+object AbstractRedisTest:
+  val RedisPort = 6379
+  val Redis: RedisContainer = RedisContainer()
+    .withExposedPorts(RedisPort)
+    .waitingFor(Wait.forLogMessage(".*Ready to accept connections.*\\n", 1))
+
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+abstract class AbstractRedisTest extends TestPropertyProvider:
+  import AbstractRedisTest.*
+
+  override def getProperties: util.Map[String, String] =
+    if !Redis.isRunning then Redis.start()
+    util.Map.of("redis.uri", s"redis://${Redis.getHost}:${Redis.getMappedPort(RedisPort)}")</code></pre>
+</div>
+</div>
 <div class="admonitionblock note lang-python">
 <table>
 <tr>
@@ -1741,6 +1831,13 @@ runtime = [
     }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">  @MessageChannel("books.created")
+  def receive(@MessageBody event: BookCreated, @MessageChannel channel: String): Unit =
+    println(s"Received ${event.title} from $channel")</code></pre>
+</div>
+</div>
 <div class="paragraph">
 <p>Listener bodies are decoded through Micronaut HTTP <code>MessageBodyReader</code> implementations. JSON is used by default, so richer message payloads work out of the box as long as a matching body reader is available.</p>
 </div>
@@ -1782,6 +1879,14 @@ runtime = [
     }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">  @Consumes(Array(MediaType.TEXT_PLAIN))
+  @MessageChannel("books.plain-text")
+  def receive(@MessageBody title: String): Unit =
+    println(s"Received plain text title $title")</code></pre>
+</div>
+</div>
 <div class="paragraph">
 <p>To publish messages imperatively, inject <a href="../api/io/micronaut/configuration/lettuce/pubsub/RedisPubSubPublisher.html">RedisPubSubPublisher</a> and send the payload to the target channel:</p>
 </div>
@@ -1812,6 +1917,12 @@ runtime = [
     }</code></pre>
 </div>
 </div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">  def publish(event: BookCreated): Unit =
+    publisher.publish("books.created", event)</code></pre>
+</div>
+</div>
 <div class="paragraph">
 <p>For a declarative client API similar to Kafka, define an interface with <a href="../api/io/micronaut/configuration/lettuce/pubsub/annotation/RedisPubSubClient.html">@RedisPubSubClient</a> and annotate methods with <a href="../api/io/micronaut/configuration/lettuce/pubsub/annotation/MessageChannel.html">@MessageChannel</a>:</p>
 </div>
@@ -1839,6 +1950,12 @@ runtime = [
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">    @MessageChannel("books.created")
     void publish(BookCreated event)</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">  @MessageChannel("books.created")
+  def publish(event: BookCreated): Unit</code></pre>
 </div>
 </div>
 <div class="admonitionblock note lang-python">
@@ -1884,6 +2001,13 @@ In Python the client is an abstract class (<code>ABC</code>) whose <a href="../a
 <pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">    @MessageChannel("books.plain-text")
     @Produces(MediaType.TEXT_PLAIN)
     void publishPlain(String title)</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">  @MessageChannel("books.plain-text")
+  @Produces(Array(MediaType.TEXT_PLAIN))
+  def publishPlain(title: String): Unit</code></pre>
 </div>
 </div>
 <div class="paragraph">
@@ -1981,6 +2105,13 @@ default-body-media-type = "text/plain"</code></pre>
 </div>
 <div class="listingblock multi-language-sample">
 <div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">  @MessageChannel(value = "books.audit", exceptionHandler = classOf[BookAuditExceptionHandler])
+  def receive(@MessageBody event: BookCreated): Unit =
+    throw IllegalStateException(s"Could not audit ${event.title}")</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
 <pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">    @Override
     public void handle(RedisListenerException exception) {
         System.err.println("Redis listener failure on " + exception.getMessageChannel() + ": " + exception.getMessage());
@@ -2006,6 +2137,12 @@ default-body-media-type = "text/plain"</code></pre>
     void handle(RedisListenerException exception) {
         System.err.println("Redis listener failure on ${exception.messageChannel}: ${exception.message}")
     }</code></pre>
+</div>
+</div>
+<div class="listingblock multi-language-sample">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-scala hljs" data-lang="scala">  override def handle(exception: RedisListenerException): Unit =
+    Console.err.println(s"Redis listener failure on ${exception.getMessageChannel}: ${exception.getMessage}")</code></pre>
 </div>
 </div>
 <div class="paragraph">

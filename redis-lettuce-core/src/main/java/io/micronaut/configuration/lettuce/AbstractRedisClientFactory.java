@@ -122,9 +122,29 @@ public abstract class AbstractRedisClientFactory<K, V> {
         return redisClient.connectPubSub(codec);
     }
 
+    /**
+     * The builder of the resources of a client, derived from the given ones. {@link ClientResources#mutate()} passes on
+     * their event executors, timer and command latency recorder, but not that they are shared, so the resources built
+     * would shut them down with themselves, while the given resources, and the other clients derived from them, still
+     * use them. Setting them marks them as shared: only their owner shuts them down.
+     *
+     * @param clientResources The resources to derive from, null to build new ones
+     * @return The builder
+     */
+    static ClientResources.Builder clientResourcesBuilder(@Nullable ClientResources clientResources) {
+        if (clientResources == null) {
+            return ClientResources.builder();
+        }
+        ClientResources.Builder builder = clientResources.mutate();
+        builder.eventExecutorGroup(clientResources.eventExecutorGroup());
+        builder.timer(clientResources.timer());
+        builder.commandLatencyRecorder(clientResources.commandLatencyRecorder());
+        return builder;
+    }
+
     @Nullable
     private ClientResources configureClientResources(AbstractRedisConfiguration config, @Nullable ClientResources clientResources, @Nullable List<ClientResourcesMutator> mutators) {
-        ClientResources.Builder clientResourcesBuilder = clientResources == null ?  ClientResources.builder() : clientResources.mutate();
+        ClientResources.Builder clientResourcesBuilder = clientResourcesBuilder(clientResources);
         if (mutators != null) {
             mutators.forEach(clientResourcesMutator -> clientResourcesMutator.mutate(clientResourcesBuilder, config));
         }

@@ -8,4 +8,7 @@ snippet::io.micronaut.configuration.lettuce.docs.AbstractRedisTest[tags="contain
 [.lang-python]
 NOTE: Micronaut Test calls `TestPropertyProvider` before the application context, and with it the GraalPy runtime, exists, so a Python test class cannot start the container itself. Start it from a Java `@ContextConfigurer` (an `ApplicationContextConfigurer` that adds `redis.uri` to the properties of every test application context) and keep the Python tests plain `@MicronautTest` classes.
 
+[.lang-typescript]
+NOTE: Micronaut Test calls `TestPropertyProvider` before the application context, and with it the event loops that run TypeScript, exists, so a TypeScript test class cannot start the container itself. Start it from a Java `@ContextConfigurer` (an `ApplicationContextConfigurer` that adds `redis.uri` to the properties of every test application context) and keep the TypeScript tests plain `@MicronautTest` classes.
+
 The embedded redis container we used to recommend has been deprecated as of 5.3.0 and will be removed at a later date.

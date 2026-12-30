@@ -1,0 +1,10 @@
+plugins {
+    id 'micronaut-redis.docs-examples-conventions'
+    id 'io.micronaut.build.internal.typescript'
+}
+
+dependencies {
+    // The Java test helpers (src/test/java) are processed by javac
+    testAnnotationProcessor mn.micronaut.inject.java
+    testImplementation "io.micronaut:micronaut-context-typescript"
+}
